@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import { createHttpServer } from '../src/adapters/inbound/http-server.js';
+import { createHttpServer, expectsReply } from '../src/adapters/inbound/http-server.js';
 import {
   VoiceBridge,
   voiceToken,
@@ -209,6 +209,7 @@ test('voice bridge scopes credentials, owner session and jobs; duplicate request
       await fetch(base + '/v1/voice/turns/' + first.jobId, { headers })
     ).json()) as any;
     assert.equal(result.output, 'Spoken reply');
+    assert.equal(result.continue_conversation, false);
     assert.equal(((await (await submit()).json()) as any).jobId, first.jobId);
     assert.equal(deliveries, 0);
     assert.equal(calls, 1);
@@ -350,4 +351,13 @@ test('HA user bindings route Android requests to private Zero sessions and isola
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await f.close();
   }
+});
+
+test('voice turns ask Assist to keep listening only after a question', () => {
+  assert.equal(expectsReply('done', '¿Qué temperatura quieres?'), true);
+  assert.equal(expectsReply('done', 'Which room?  '), true);
+  assert.equal(expectsReply('done', '¿Lo enciendo?"'), true);
+  assert.equal(expectsReply('done', 'Listo.'), false);
+  assert.equal(expectsReply('running', '¿Algo más?'), false);
+  assert.equal(expectsReply('done', undefined), false);
 });

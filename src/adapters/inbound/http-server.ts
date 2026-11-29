@@ -295,7 +295,12 @@ export function createHttpServer(
                   .parse(userId),
           );
           return job
-            ? send(200, { id: job.id, status: job.status, output: job.output })
+            ? send(200, {
+                id: job.id,
+                status: job.status,
+                output: job.output,
+                continue_conversation: expectsReply(job.status, job.output),
+              })
             : send(404, { error: 'Voice turn not found' });
         }
         return send(404, { error: 'Not found' });
@@ -471,4 +476,13 @@ export function createHttpServer(
       });
     }
   });
+}
+
+/** Assist keeps listening after a spoken reply that ends in a question. */
+export function expectsReply(status: string, output: unknown): boolean {
+  return (
+    status === 'done' &&
+    typeof output === 'string' &&
+    /[?？]\s*$/.test(output.replace(/[\s"'”’»)\]]+$/u, ''))
+  );
 }
