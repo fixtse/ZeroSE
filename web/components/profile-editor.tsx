@@ -36,7 +36,7 @@ import { CalorieUserPicker } from './calorie-user-picker';
 import { HATaskListPicker } from './ha-task-list-picker';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from './ui/tabs';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { api, type Profile, type SpeechSettings } from '../lib/api';
+import { api, notificationDestinationId, type Profile, type SpeechSettings } from '../lib/api';
 import { useAdminTask } from '../hooks/use-admin-task';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from './ui/dialog';
@@ -192,7 +192,7 @@ export function ProfileEditor({
     const reminderTts = String(data.get('reminderTts') || '');
     const changedReminderTarget =
       reminderEntity &&
-      (reminderEntity !== current?.notifications?.reminderTarget?.entity_id ||
+      (reminderEntity !== notificationDestinationId(current?.notifications?.reminderTarget) ||
         reminderTts !== (current?.notifications?.reminderTarget?.tts_entity_id || ''));
     if (
       (changedMorning ||
@@ -240,12 +240,14 @@ export function ProfileEditor({
                   : {}),
                 ...(data.has('reminderTarget')
                   ? {
-                      reminderTarget: reminderEntity
-                        ? {
-                            entity_id: reminderEntity,
-                            ...(reminderTts ? { tts_entity_id: reminderTts } : {}),
-                          }
-                        : null,
+                      reminderTarget: reminderEntity.startsWith('panel.')
+                        ? { device_id: reminderEntity.slice('panel.'.length) }
+                        : reminderEntity
+                          ? {
+                              entity_id: reminderEntity,
+                              ...(reminderTts ? { tts_entity_id: reminderTts } : {}),
+                            }
+                          : null,
                     }
                   : {}),
                 weather: data.has('weatherMode')

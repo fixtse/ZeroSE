@@ -250,8 +250,37 @@ export function createHttpServer(
             .parse(Object.fromEntries(query));
           return send(200, await voice.assistants(input.search, input.offset, input.limit));
         }
-        if (req.method === 'GET' && path === '/v1/voice/panel-timers')
-          return send(200, await voice.panelTimers());
+        if (path === '/v1/voice/panel-timers') {
+          if (!voice.panelTimers) return send(503, { error: 'Panel timers unavailable' });
+          if (req.method === 'GET') {
+            const query = new URL(req.url || '/', 'http://localhost').searchParams;
+            const { offset, limit } = z
+              .object({
+                offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+                limit: z.coerce.number().int().min(1).max(50).default(25),
+              })
+              .parse(Object.fromEntries(query));
+            return send(200, await voice.panelTimers.list(offset, limit));
+          }
+          if (req.method === 'POST') {
+            const { profile_id, timer_id, action } = z
+              .object({
+                profile_id: z.string().regex(/^[a-f0-9]{64}$/),
+                timer_id: z.uuid(),
+                action: z.enum(['pause', 'resume', 'cancel', 'add_minute']),
+              })
+              .strict()
+              .parse(await body(req));
+            try {
+              if (await voice.panelTimers.control(profile_id, timer_id, action))
+                return send(200, { ok: true });
+              return send(404, { error: 'Shared profile unavailable' });
+            } catch {
+              return send(409, { error: 'Timer action could not be applied' });
+            }
+          }
+          return send(405, { error: 'Method not allowed' });
+        }
         if (req.method === 'POST' && path === '/v1/voice/turns') {
           const value = z
             .object({

@@ -21,7 +21,14 @@ export class HomeAssistantExposure {
   ): Promise<LocationExposureResult> {
     const ids = [...new Set(entities.filter(Boolean))];
     if (!ids.length) return { exposed: [] };
-    if (ids.some((id) => !/^(notify|assist_satellite|media_player|tts)\.[a-z0-9_]+$/.test(id)))
+    if (
+      ids.some(
+        (id) =>
+          !/^(?:(notify|assist_satellite|media_player|tts)\.[a-z0-9_]+|panel\.[a-f0-9]{32})$/.test(
+            id,
+          ),
+      )
+    )
       throw new Error('Invalid notification destination');
     return this.expose(
       'assistant_zero/assist/expose_notification_destinations',

@@ -38,10 +38,17 @@ async def main():
             catalog_patch = patch.object(conversation_module, "bridge_request", new=AsyncMock(side_effect=catalog_request))
             catalog_patch.start()
             sensor_module = importlib.import_module("custom_components.assistant_zero.sensor")
-            sensor_value = {"count": 0, "timers": []}
-            async def sensor_request(hass_arg, settings, method, path):
-                assert method == "GET" and path == "/v1/voice/panel-timers"
-                return sensor_value
+            profile = {"id": "a" * 64, "name": "Maria", "count": 0, "timers": []}
+            second_profile = {"id": "b" * 64, "name": "Alex", "count": 0, "timers": []}
+            sensor_values = [profile, second_profile]
+            actions = []
+            async def sensor_request(hass_arg, settings, method, path, data=None):
+                if method == "POST":
+                    assert path == "/v1/voice/panel-timers"
+                    actions.append(data)
+                    return {"ok": True}
+                assert method == "GET" and path == "/v1/voice/panel-timers?offset=0&limit=25"
+                return {"profiles": sensor_values, "next_offset": None}
             sensor_patch = patch.object(sensor_module, "request", new=AsyncMock(side_effect=sensor_request))
             sensor_patch.start()
             assert await async_setup_component(hass, "assistant_zero", {})
@@ -174,14 +181,16 @@ async def main():
                 entities = er.async_get(hass)
                 entity_id = entities.async_get_entity_id("conversation", "assistant_zero", "assistant_zero")
                 assert entity_id == "conversation.zero", entity_id
-                sensor_id = entities.async_get_entity_id("sensor", "assistant_zero", entry.entry_id + "_timers")
-                assert sensor_id == "sensor.zero_timers", sensor_id
+                assert hass.states.get("sensor.zero_timers") is None
+                sensor_id = entities.async_get_entity_id("sensor", "assistant_zero", f"{entry.entry_id}_profile_timers_{profile['id']}")
+                second_sensor_id = entities.async_get_entity_id("sensor", "assistant_zero", f"{entry.entry_id}_profile_timers_{second_profile['id']}")
+                assert sensor_id == "sensor.zero_maria_timers", sensor_id
+                assert second_sensor_id == "sensor.zero_alex_timers", second_sensor_id
                 idle = hass.states.get(sensor_id)
                 assert idle.state == "idle" and idle.attributes["timers"] == []
-                assert idle.attributes["count"] == 0 and "schema" not in idle.attributes
-                active = {"name": "Café", "duration": 240, "remaining": 239, "active": True}
-                paused = {"name": "Tea", "duration": 300, "remaining": 130, "active": False}
-                sensor_value = {"count": 10, "timers": [active] + [paused] * 7}
+                active = {"id": "11111111-1111-4111-8111-111111111111", "name": "Café", "duration": 240, "remaining": 239, "deadline": "2030-01-01T00:03:59Z"}
+                paused = {"id": "22222222-2222-4222-8222-222222222222", "name": "Tea", "duration": 300, "remaining": 130, "deadline": None}
+                profile.update(count=10, timers=[active] + [paused] * 7)
                 await hass.services.async_call("homeassistant", "update_entity", {"entity_id": sensor_id}, blocking=True)
                 countdown = hass.states.get(sensor_id)
                 assert countdown.state == "active" and countdown.attributes["count"] == 10
@@ -191,11 +200,27 @@ async def main():
                 assert first["label"] == "Café" and first["remaining"] == "0:03:59"
                 assert first["status"] == "active" and first["local_time_iso"]
                 assert second["status"] == "paused" and second["local_time_iso"] is None
-                sensor_value = {"count": 1, "timers": [paused]}
+                await hass.services.async_call("assistant_zero", "control_timer", {
+                    "entity_id": sensor_id, "timer_id": active["id"], "action": "add_minute",
+                }, blocking=True)
+                assert actions == [{"profile_id": profile["id"], "timer_id": active["id"], "action": "add_minute"}]
+                from homeassistant.exceptions import HomeAssistantError
+                try:
+                    await hass.services.async_call("assistant_zero", "control_timer", {
+                        "entity_id": second_sensor_id, "timer_id": active["id"], "action": "cancel",
+                    }, blocking=True)
+                except HomeAssistantError:
+                    pass
+                else:
+                    raise AssertionError("A different profile's feed accepted the timer")
+                assert len(actions) == 1
+                profile.update(count=1, timers=[paused])
+                sensor_values.remove(second_profile)
                 await hass.data["entity_components"]["sensor"].get_entity(sensor_id).coordinator.async_refresh()
                 await hass.async_block_till_done()
                 assert hass.states.get(sensor_id).state == "paused"
-                sensor_value = {"count": 0, "timers": []}
+                assert hass.states.get(second_sensor_id).state == "unavailable"
+                profile.update(count=0, timers=[])
                 device = dr.async_get(hass).async_get(entities.async_get(entity_id).device_id)
                 assert device.configuration_url == "http://zero.invalid:8788/admin", device
                 device_id = device.id
@@ -329,6 +354,20 @@ async def main():
                     event, timer = timer_events.call_args.args
                     assert event is TimerEventType.STARTED and timer.seconds_left == 240
                     await owners.async_process(spoken(panel_sat.entity_id, panel.id, "Cancela el temporizador"))
+                    for text, language, seconds in [
+                        ("Timer 10 Minutes", "en", 600),
+                        ("Timer five minutes", "en", 300),
+                        ("Time-er, 2 minutes.", "es", 120),
+                        ("Temporizador 5 segundos", "en", 5),
+                    ]:
+                        result = await owners.async_process(replace(
+                            spoken(panel_sat.entity_id, panel.id, text), language=language, device_id=None,
+                        ))
+                        assert result.response.error_code is None, result
+                        event, timer = timer_events.call_args.args
+                        assert event is TimerEventType.STARTED and timer.device_id == panel.id
+                        assert timer.seconds_left == seconds
+                        await owners.async_process(spoken(panel_sat.entity_id, panel.id, "Cancela el temporizador"))
                     primary_timer_events.assert_not_called()
                     unsupported = replace(phone_input, text="Pon un temporizador de 5 minutos")
                     result = await owners.async_process(unsupported)

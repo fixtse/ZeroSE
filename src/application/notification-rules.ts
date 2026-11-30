@@ -1,3 +1,4 @@
+import type { PanelTimerAction } from './panel-timers.js';
 import type { WeatherDeliveryState } from '../domain/weather-notifications.js';
 import { replyText, type ReplyLanguage } from '../domain/language.js';
 import {
@@ -284,9 +285,41 @@ export class NotificationRules {
     now = new Date(),
     signal?: AbortSignal,
   ) {
-    let rule = await this.repository.read(session, id);
+    const rule = await this.repository.read(session, id);
     if (!rule) throw new Error('Notification rule not found in this chat');
-    rule = (await this.observe(rule, signal)).rule;
+    return this.changeRule(
+      (await this.observe(rule, signal)).rule,
+      operation,
+      seconds,
+      now,
+      signal,
+    );
+  }
+
+  async changePanelTimer(session: string, id: string, operation: PanelTimerAction) {
+    const rule = await this.repository.read(session, id);
+    const now = new Date();
+    if (
+      !rule ||
+      rule.kind !== 'timer' ||
+      rule.scheduler_key !== localSchedulerIdentity ||
+      rule.scheduler_state !== 'installed' ||
+      rule.assistant_request != null ||
+      (rule.status !== 'paused' &&
+        (rule.status !== 'active' || !(Date.parse(rule.next_at || '') > now.getTime())))
+    )
+      throw new Error('Shared timer is unavailable');
+    await this.changeRule(rule, operation, undefined, now);
+  }
+
+  private async changeRule(
+    rule: NotificationRule,
+    operation: 'cancel' | 'pause' | 'resume' | 'snooze' | 'add_minute',
+    seconds: number | undefined,
+    now: Date,
+    signal?: AbortSignal,
+  ) {
+    const { id, session } = rule;
     const scope = await this.scope(session, rule.kind, rule.scheduler_key);
     if (rule.scheduler_key && scope.scheduler?.identity !== rule.scheduler_key)
       scope.scheduler = undefined;
@@ -310,6 +343,16 @@ export class NotificationRules {
       rule.next_at = new Date(now.getTime() + seconds * 1000).toISOString();
       if (rule.kind === 'timer') rule.duration_seconds = seconds;
       rule.status = 'active';
+    } else if (operation === 'add_minute') {
+      const running = rule.status === 'active';
+      const remaining = running
+        ? (Date.parse(rule.next_at || '') - now.getTime()) / 1000
+        : rule.remaining_seconds || 0;
+      const duration = Math.max(remaining, rule.duration_seconds || 0) + 60;
+      if (duration > 31_536_000) throw new Error('Timer duration exceeds one year');
+      rule.duration_seconds = duration;
+      if (running) rule.next_at = new Date(Date.parse(rule.next_at!) + 60_000).toISOString();
+      else rule.remaining_seconds = remaining + 60;
     } else throw new Error('Operation does not apply to the current rule state');
     // Invalidate callbacks/queued delivery before contacting HA, even if that request fails.
     rule.generation++;

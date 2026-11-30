@@ -32,6 +32,23 @@ export class HomeAssistant {
     if (!this.config.token) throw new Error('Home Assistant token is not configured');
     return this.command(this.config, command, signal ?? AbortSignal.timeout(15000));
   }
+  async assertNotificationTarget(target: NotificationTarget, signal?: AbortSignal) {
+    if (target.device_id !== undefined) {
+      const id = 'panel.' + target.device_id;
+      const page = await this.notificationDestinations(
+        { search: id, domains: ['panel'], offset: 0, limit: 1 },
+        signal,
+      );
+      if (!page.items.some((item) => item.id === id && item.device_id === target.device_id))
+        throw new Error('Room Companion panel is unavailable or is not permitted');
+      return;
+    }
+    await this.assertExposed(
+      target.tts_entity_id ? [target.entity_id, target.tts_entity_id] : [target.entity_id],
+      signal,
+      true,
+    );
+  }
   async sendNotification(target: NotificationTarget, message: string, signal?: AbortSignal) {
     const result = await this.assistCommand(
       { type: 'assistant_zero/assist/send_notification', ...target, message },
@@ -50,7 +67,7 @@ export class HomeAssistant {
     },
     signal?: AbortSignal,
   ): Promise<{
-    items: { id: string; name: string; device: string; room: string }[];
+    items: { id: string; name: string; device: string; room: string; device_id?: string }[];
     total: number;
     next_offset: number | null;
   }> {
@@ -80,13 +97,17 @@ export class HomeAssistant {
       const page = await this.notificationDestinations(
         { ...request, assignment: true },
         signal,
-      ).catch(() => this.notificationDestinations(request, signal));
+      ).catch(() => {
+        const domains = request.domains?.filter((domain) => domain !== 'panel');
+        if (domains?.length === 0) return { items: [], total: 0, next_offset: null };
+        return this.notificationDestinations({ ...request, domains }, signal);
+      });
       return {
         total: page.total,
-        items: page.items.map(({ id, name, device, room }) => ({
+        items: page.items.map(({ id, name, device, room, device_id }) => ({
           id,
           name: [...new Set([name, device, room].filter(Boolean))].join(' · '),
-          access: ['Assist'],
+          access: [device_id ? 'Room Companion' : 'Assist'],
         })),
       };
     }

@@ -3,6 +3,7 @@ import type { ConversationStore } from './ports.js';
 import type { Access } from './access.js';
 import { homeAssistantBinding, type ZeroSettingsPort } from './zero-settings.js';
 import type { BotId } from '../domain/access.js';
+import type { PanelTimers } from './panel-timers.js';
 import type { AssistantDefinitions } from './assistant-definitions.js';
 
 /** Zero is configured by the original transport, not the managed-bot table. */
@@ -73,10 +74,7 @@ export class VoiceBridge {
     private ownerSession: () => Promise<string | undefined>,
     private userSession?: (userId: string) => Promise<string | undefined>,
     private definitions?: Pick<AssistantDefinitions, 'get' | 'list'>,
-    private readPanelTimers?: (session: string) => Promise<{
-      count: number;
-      timers: { name: string; duration: number; remaining: number; active: boolean }[];
-    }>,
+    readonly panelTimers?: Pick<PanelTimers, 'list' | 'control'>,
   ) {}
 
   private async session(userId?: string) {
@@ -125,11 +123,6 @@ export class VoiceBridge {
       offset,
       limit,
     };
-  }
-
-  async panelTimers() {
-    const session = await this.ownerSession();
-    return (session && (await this.readPanelTimers?.(session))) || { count: 0, timers: [] };
   }
 
   async result(id: string, userId?: string) {

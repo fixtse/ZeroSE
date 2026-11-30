@@ -138,7 +138,7 @@ test('unchanged reminder tools create and deliver durably with no HA connection;
     const before = new Date(Date.parse(rule.next_at!) - 1000);
     assert.deepEqual(await f.repository.panelTimers(context.session, before), {
       count: 1,
-      timers: [{ name: 'Tea', duration: 1, remaining: 1, active: true }],
+      timers: [{ id: rule.id, name: 'Tea', duration: 1, remaining: 1, deadline: rule.next_at }],
     });
     assert.deepEqual(await f.repository.panelTimers('telegram:2', before), {
       count: 0,
@@ -337,4 +337,32 @@ test('worker shutdown waits for an in-flight tick and prevents further schedulin
   release();
   await closing;
   assert.equal(closed, true);
+});
+
+test('panel actions preserve timer state and reject timers outside the feed', async () => {
+  const f = await setup();
+  try {
+    const rule = await f.rules.create(value(Date.now() + 120_000, { duration_seconds: 120 }));
+    await assert.rejects(f.rules.changePanelTimer('telegram:2', rule.id, 'cancel'));
+    const task = await f.rules.create(
+      value(Date.now() + 120_000, { assistant_request: 'Do something' }),
+    );
+    await assert.rejects(f.rules.changePanelTimer(task.session, task.id, 'pause'));
+    await f.rules.changePanelTimer(rule.session, rule.id, 'add_minute');
+    const extended = (await f.repository.read(rule.session, rule.id))!;
+    assert.equal(Date.parse(extended.next_at!), Date.parse(rule.next_at!) + 60_000);
+    await f.rules.changePanelTimer(rule.session, rule.id, 'pause');
+    const paused = (await f.repository.read(rule.session, rule.id))!;
+    await f.rules.changePanelTimer(rule.session, rule.id, 'add_minute');
+    const extendedPause = (await f.repository.read(rule.session, rule.id))!;
+    assert.equal(extendedPause.status, 'paused');
+    assert.equal(extendedPause.remaining_seconds, paused.remaining_seconds! + 60);
+    await f.rules.changePanelTimer(rule.session, rule.id, 'resume');
+    assert.equal((await f.repository.read(rule.session, rule.id))?.status, 'active');
+    await f.rules.changePanelTimer(rule.session, rule.id, 'cancel');
+    await assert.rejects(f.rules.changePanelTimer(rule.session, rule.id, 'resume'));
+    assert.equal((await f.repository.read(rule.session, rule.id))?.status, 'cancelled');
+  } finally {
+    await f.close();
+  }
 });

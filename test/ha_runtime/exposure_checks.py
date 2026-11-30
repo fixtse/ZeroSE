@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 from homeassistant.auth.const import GROUP_ID_ADMIN
 from homeassistant.components.homeassistant.const import DATA_EXPOSED_ENTITIES
 from homeassistant.components.homeassistant.exposed_entities import async_set_assistant_option
+from homeassistant.core import SupportsResponse
 from homeassistant.helpers.service import async_set_service_schema
 from homeassistant.helpers import entity_registry as er
 
@@ -70,7 +71,43 @@ async def verify_notification_destinations(hass, device, room, user):
             assert exposed == {"exposed": [ids["notify"]]}, exposed
             assert await command(exposure._send_notification, entity_id=ids["notify"], message=text) == {"accepted": True}
             assert call.await_count == 4, call.await_count
+
+        messages = []
+        async def panel_devices(call):
+            assert call.context.user_id == user.id
+            return {"device_ids": [device.id]}
+
+        async def show_message(call):
+            messages.append((dict(call.data), call.context.user_id))
+
+        hass.services.async_register("room_companion", "notification_devices", panel_devices,
+                                     supports_response=SupportsResponse.ONLY)
+        hass.services.async_register("room_companion", "show_message", show_message)
+        # The panel remains selectable by room with all notify states removed.
+        hass.states.async_remove(ids["notify"])
+        panel_id = f"panel.{device.id}"
+        result = await command(exposure._notification_destinations, search=room.name.lower(),
+                               domains=["panel"], offset=0, limit=10)
+        assert result["items"] == [{"id": panel_id, "device_id": device.id,
+                                    "name": device.name, "device": device.name, "room": room.name}], result
+        assert await command(exposure._expose_notification_destinations,
+                             entity_ids=[panel_id], confirmed=False) == {"exposed": []}
+        assert await command(exposure._send_notification, device_id=device.id, message=text) == {"accepted": True}
+        assert messages == [({"device_id": device.id, "message": text}, user.id)]
+        assert await command(exposure._send_notification, device_id="0" * 32, message=text) is None
+        assert await command(exposure._send_notification, device_id=device.id, tts_entity_id=ids["tts"], message=text) is None
+        ordinary = await hass.auth.async_create_user("Ordinary panel user")
+        try:
+            connection.user = ordinary
+            assert await command(exposure._send_notification, device_id=device.id, message=text) is None
+            result = await command(exposure._notification_destinations, search="", domains=["panel"], offset=0, limit=10)
+            assert result["items"] == []
+            assert len(messages) == 1
+        finally:
+            await hass.auth.async_remove_user(ordinary)
     finally:
+        for service in ("notification_devices", "show_message"):
+            hass.services.async_remove("room_companion", service)
         for entity in ids.values():
             hass.states.async_remove(entity)
             registry.async_remove(entity)

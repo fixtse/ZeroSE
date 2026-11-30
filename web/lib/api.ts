@@ -74,7 +74,10 @@ export interface Profile {
   speech?: SpeechSettings;
   notificationsMigrationPending?: boolean;
   notifications?: {
-    reminderTarget?: { entity_id: string; tts_entity_id?: string } | null;
+    reminderTarget?:
+      | { entity_id: string; tts_entity_id?: string; device_id?: never }
+      | { device_id: string; entity_id?: never; tts_entity_id?: never }
+      | null;
     sharePanelTimers?: boolean;
     weather?: { mode: 'off' | 'important' | 'updates' | 'all'; routineIntervalHours: number };
     eventReminders: boolean;
@@ -153,4 +156,10 @@ export interface CatalogPage<T> {
   items: T[];
   total: number;
   next_offset?: number | null;
+}
+
+export function notificationDestinationId(
+  target: NonNullable<Profile['notifications']>['reminderTarget'],
+) {
+  return target?.device_id ? 'panel.' + target.device_id : target?.entity_id || '';
 }

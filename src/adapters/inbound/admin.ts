@@ -1125,9 +1125,11 @@ export class Admin {
         ].filter((entity): entity is string => !!entity);
         const reminderTarget = profile.notifications?.reminderTarget;
         const changedNotificationTargets = input.notifications?.reminderTarget
-          ? [reminderTarget?.entity_id, reminderTarget?.tts_entity_id].filter(
-              (entity): entity is string => !!entity,
-            )
+          ? reminderTarget?.device_id
+            ? ['panel.' + reminderTarget.device_id]
+            : [reminderTarget?.entity_id, reminderTarget?.tts_entity_id].filter(
+                (entity): entity is string => !!entity,
+              )
           : [];
         if (
           profile.enabled &&

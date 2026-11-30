@@ -9,6 +9,7 @@ import {
   voiceOwnerSession,
   voiceUserSession,
 } from '../src/application/voice-bridge.js';
+import { PanelTimers } from '../src/application/panel-timers.js';
 import { Assistant } from '../src/application/assistant.js';
 import { PostgresAccess } from '../src/adapters/outbound/postgres-access.js';
 import { PostgresZeroSettings } from '../src/adapters/outbound/postgres-zero-settings.js';
@@ -19,7 +20,8 @@ import { AssistantDefinitions } from '../src/application/assistant-definitions.j
 
 test('HA discovers all assistant names without prompts and selects an agent without changing user assignment', async () => {
   const f = await fixture();
-  await new PostgresAccess(f.store.db, f.config.apiKey).initialize(f.config);
+  const access = new PostgresAccess(f.store.db, f.config.apiKey);
+  await access.initialize({ ...f.config, telegram: { ...f.config.telegram, allowedUsers: ['1'] } });
   await new PostgresZeroSettings(f.store.db).initialize('Private Zero prompt');
   const definitions = new AssistantDefinitions(
     new PostgresAssistantDefinitions(f.store.db),
@@ -29,20 +31,33 @@ test('HA discovers all assistant names without prompts and selects an agent with
     name: 'Planner',
     prompt: 'Private planner instructions',
   });
-  const panelTimers = {
-    count: 1,
-    timers: [{ name: 'Tea', duration: 240, remaining: 230, active: true }],
+  const owner = (await access.profile('zero', '1'))!;
+  const notifications = {
+    sharePanelTimers: true,
+    eventReminders: false,
+    reset: { enabled: false, time: '00:00' },
+    morning: { mode: 'off' as const, time: '08:00', entity: '', state: '' },
   };
+  await access.saveProfile({ ...owner, label: 'Owner', notifications });
+  await access.saveProfile({ ...owner, chatId: '2', owner: false, label: 'Guest', notifications });
+  await access.saveProfile({ ...owner, chatId: '3', owner: false, label: 'Private' });
+  const tea = { id: randomUUID(), name: 'Tea', duration: 240, remaining: 230, deadline: null };
+  const changes: string[][] = [];
   const voice = new VoiceBridge(
     f.store,
     'assist_satellite.fixture',
     async () => 'telegram:1',
     async () => 'telegram:1',
     definitions,
-    async (session) => {
-      assert.equal(session, 'telegram:1');
-      return panelTimers;
-    },
+    new PanelTimers(
+      access,
+      f.config.apiKey,
+      async (session) =>
+        session === 'telegram:2' ? { count: 1, timers: [tea] } : { count: 0, timers: [] },
+      async (...change) => {
+        changes.push(change);
+      },
+    ),
   );
   const server = createHttpServer(
     f.config,
@@ -65,7 +80,35 @@ test('HA discovers all assistant names without prompts and selects an agent with
     };
     const snapshot = await fetch(base + '/v1/voice/panel-timers?session=telegram:2', { headers });
     assert.equal(snapshot.status, 200);
-    assert.deepEqual(await snapshot.json(), panelTimers);
+    const feeds = (await snapshot.json()) as {
+      profiles: { id: string; name: string; timers: unknown[] }[];
+      next_offset: number | null;
+    };
+    assert.deepEqual(
+      feeds.profiles.map((profile) => profile.name),
+      ['Guest', 'Owner'],
+    );
+    assert.deepEqual(feeds.profiles[0].timers, [tea]);
+    assert.deepEqual(feeds.profiles[1].timers, []);
+    assert.equal(feeds.next_offset, null);
+    const control = () =>
+      fetch(base + '/v1/voice/panel-timers', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          profile_id: feeds.profiles[0].id,
+          timer_id: tea.id,
+          action: 'pause',
+        }),
+      });
+    assert.equal((await control()).status, 200);
+    assert.deepEqual(changes, [['telegram:2', tea.id, 'pause']]);
+    await access.saveProfile({
+      ...(await access.profile('zero', '2'))!,
+      notifications: { ...notifications, sharePanelTimers: false },
+    });
+    assert.equal((await control()).status, 404);
+    assert.equal(changes.length, 1);
     const page = (await (
       await fetch(base + '/v1/voice/assistants?limit=2', { headers })
     ).json()) as any;

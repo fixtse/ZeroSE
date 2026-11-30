@@ -96,7 +96,7 @@ export function registerNotificationTools(
   const executionDescription =
     ' Optional assistant_request runs a full assistant turn with this chat’s current tools and permissions when triggered; put the user-authorized task there and use message as its short label. Omit it for a plain notification.';
   const deliveryDescription =
-    ' Uses the profile’s saved notification destination by default. For a user-requested override, find an output by room or device with notification_destinations and set notification_target to a notify or assist_satellite entity, or a media_player with a tts_entity_id. Ask which output to use if ambiguous. Use null for Telegram only.';
+    ' Uses the profile’s saved notification destination by default. For a user-requested override, find an output by room or device with notification_destinations and use its device_id for a Room Companion panel, or entity_id for an entity. A media player also needs tts_entity_id. Ask which output to use if ambiguous. Use null for Telegram only.';
 
   if (ha?.notificationDestinations)
     tools.add(
@@ -105,9 +105,9 @@ export function registerNotificationTools(
       z.object({
         search: z.string().max(200).default(''),
         domains: z
-          .array(z.enum(['notify', 'assist_satellite', 'media_player', 'tts']))
+          .array(z.enum(['notify', 'assist_satellite', 'media_player', 'tts', 'panel']))
           .min(1)
-          .max(4)
+          .max(5)
           .optional(),
         offset: page.offset,
         limit: z.number().int().min(1).max(20).default(10),

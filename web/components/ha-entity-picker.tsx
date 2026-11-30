@@ -49,8 +49,9 @@ export function HAEntityPicker({
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const panelSelected = notificationDestination && /^panel\.[a-f0-9]{32}$/.test(query);
   useEffect(() => {
-    if (!open) return;
+    if (!open && !panelSelected) return;
     const controller = new AbortController();
     setPage(undefined);
     setError('');
@@ -65,7 +66,7 @@ export function HAEntityPicker({
           new URLSearchParams({
             search: query,
             domains,
-            offset: String(offset),
+            offset: String(panelSelected ? 0 : offset),
             limit: '20',
             ...(assignment ? { purpose: 'location-assignment' } : {}),
             ...(notificationDestination ? { purpose: 'notification-destination' } : {}),
@@ -100,6 +101,7 @@ export function HAEntityPicker({
     profile.chatId,
     assignment,
     notificationDestination,
+    panelSelected,
   ]);
   return (
     <div className="ha-entity-picker">
@@ -207,7 +209,8 @@ export function HAEntityPicker({
             ? t('Buscando entidades…')
             : page?.items.length === 0
               ? t('Sin coincidencias.')
-              : t('Escribe un nombre o identificador para ver sugerencias.'))}
+              : (panelSelected && page?.items.find((item) => item.id === query)?.name) ||
+                t('Escribe un nombre o identificador para ver sugerencias.'))}
       </small>
     </div>
   );

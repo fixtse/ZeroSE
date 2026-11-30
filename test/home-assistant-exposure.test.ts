@@ -189,3 +189,54 @@ test('notification destination assignment discovery and confirmation-gated expos
     },
   ]);
 });
+
+test('Room Companion notifications use the selected device and preserve entity destinations', async () => {
+  const config = ConfigSchema.parse({
+    homeAssistant: { url: 'https://ha.example', token: 'test-only' },
+  }).homeAssistant;
+  const device_id = 'a'.repeat(32);
+  const id = 'panel.' + device_id;
+  const calls: Record<string, unknown>[] = [];
+  let available = true;
+  const ha = new HomeAssistant(config, async (_config, command) => {
+    calls.push(command);
+    if (command.type === 'assistant_zero/assist/send_notification') return { accepted: true };
+    return {
+      items: available
+        ? [{ id, device_id, name: 'Kitchen panel', device: 'Kitchen panel', room: 'Kitchen' }]
+        : [],
+      total: available ? 1 : 0,
+      next_offset: null,
+    };
+  });
+  const signal = AbortSignal.timeout(1000);
+  const catalog = await ha.entityCatalog(
+    {
+      purpose: 'notification-destination',
+      domains: 'panel,notify',
+      search: 'kitchen',
+      offset: 0,
+      limit: 20,
+    },
+    signal,
+  );
+  assert.deepEqual(catalog.items, [
+    { id, name: 'Kitchen panel · Kitchen', access: ['Room Companion'] },
+  ]);
+  await ha.assertNotificationTarget({ device_id }, signal);
+  assert.deepEqual(calls[1], {
+    type: 'assistant_zero/assist/notification_destinations',
+    search: id,
+    domains: ['panel'],
+    offset: 0,
+    limit: 1,
+  });
+  await ha.sendNotification({ device_id }, 'Tea is ready', signal);
+  assert.deepEqual(calls[2], {
+    type: 'assistant_zero/assist/send_notification',
+    device_id,
+    message: 'Tea is ready',
+  });
+  available = false;
+  await assert.rejects(ha.assertNotificationTarget({ device_id }, signal), /unavailable/);
+});

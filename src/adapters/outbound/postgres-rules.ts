@@ -130,6 +130,7 @@ export class PostgresRules implements RuleRepository, LocalDeadlineRepository, R
     const deadline = sql<string>`${rules.value}->>'next_at'`;
     const rows = await this.db
       .select({
+        id: rules.id,
         value: rules.value,
         created: rules.created,
         total: sql<number>`count(*) over()`.mapWith(Number),
@@ -154,7 +155,7 @@ export class PostgresRules implements RuleRepository, LocalDeadlineRepository, R
       .limit(8);
     return {
       count: rows[0]?.total ?? 0,
-      timers: rows.map(({ value, created }) => {
+      timers: rows.map(({ id, value, created }) => {
         const active = value.status === 'active';
         const deadlineMs = Date.parse(value.next_at || '');
         const remaining = Math.max(
@@ -167,7 +168,8 @@ export class PostgresRules implements RuleRepository, LocalDeadlineRepository, R
           name: value.message,
           duration: Math.max(remaining, original || 0),
           remaining,
-          active,
+          id,
+          deadline: active ? value.next_at : null,
         };
       }),
     };

@@ -1,10 +1,9 @@
 import type { WeatherDeliveryState } from './weather-notifications.js';
 import type { WeatherChange } from './weather-change.js';
 
-export interface NotificationTarget {
-  entity_id: string;
-  tts_entity_id?: string;
-}
+export type NotificationTarget =
+  | { entity_id: string; tts_entity_id?: string; device_id?: never }
+  | { device_id: string; entity_id?: never; tts_entity_id?: never };
 
 export interface AlertCondition {
   source?: 'sensor';

@@ -97,6 +97,7 @@ import { DeploymentWebhookProxy } from './adapters/inbound/deployment-webhook.js
 import { createHttpServer } from './adapters/inbound/http-server.js';
 import { ZeroDiscovery } from './adapters/inbound/zero-discovery.js';
 import { VoiceBridge, voiceOwnerSession, voiceUserSession } from './application/voice-bridge.js';
+import { PanelTimers } from './application/panel-timers.js';
 import { WeatherNotification } from './application/weather-notification.js';
 import { weatherChangeSchema } from './adapters/inbound/weather-change-schema.js';
 import { GeminiEmbeddings } from './adapters/outbound/gemini-embeddings.js';
@@ -419,11 +420,7 @@ const rules = new NotificationRules(
     const target = override === undefined ? profileNotifications(profile).reminderTarget : override;
     if (!target) return;
     const connection = scopedConfig(config, profile).homeAssistant;
-    await new HomeAssistant(connection).assertExposed(
-      target.tts_entity_id ? [target.entity_id, target.tts_entity_id] : [target.entity_id],
-      signal,
-      true,
-    );
+    await new HomeAssistant(connection).assertNotificationTarget(target, signal);
     return {
       notification_target: target,
       notification_connection: notificationConnection(connection),
@@ -1052,12 +1049,12 @@ const codex = new AIAgent(
         return voiceUserSession(userId, zeroSettings, access, haClient);
       },
       assistantDefinitions,
-      async (session) => {
-        const profile = await access.forSession(session);
-        return profile?.owner && profile.enabled && profile.notifications?.sharePanelTimers
-          ? ruleRepository.panelTimers(session, new Date())
-          : { count: 0, timers: [] };
-      },
+      new PanelTimers(
+        accessRepository,
+        config.apiKey,
+        (session, now) => ruleRepository.panelTimers(session, now),
+        (session, id, action) => rules.changePanelTimer(session, id, action),
+      ),
     ),
     zeroSettings,
     integrationAccess,

@@ -1,7 +1,7 @@
 'use client';
 import { useTranslations } from '../i18n/provider';
 import { useEffect, useState } from 'react';
-import { api, type Profile } from '../lib/api';
+import { api, notificationDestinationId, type Profile } from '../lib/api';
 import { CheckField, Field, SelectField } from './settings-fields';
 import { HAEntityPicker } from './ha-entity-picker';
 
@@ -11,7 +11,9 @@ export function ProfileNotifications({ profile }: { profile: Profile }) {
   const [events, setEvents] = useState(profile.notifications?.eventReminders || false);
   const [reset, setReset] = useState(profile.notifications?.reset?.enabled || false);
   const [mode, setMode] = useState(profile.notifications?.morning.mode || 'off');
-  const [target, setTarget] = useState(profile.notifications?.reminderTarget?.entity_id || '');
+  const [target, setTarget] = useState(
+    notificationDestinationId(profile.notifications?.reminderTarget),
+  );
   const [weatherState, setWeatherState] = useState('checking');
   const savedWeatherMode = profile.notifications?.weather?.mode || 'off';
   useEffect(() => {
@@ -60,7 +62,7 @@ export function ProfileNotifications({ profile }: { profile: Profile }) {
     );
   return (
     <section className="provider-settings">
-      {profile.owner && (
+      {profile.kind === 'user' && (
         <>
           <input type="hidden" name="sharePanelTimersPresent" value="true" />
           <CheckField
@@ -71,7 +73,7 @@ export function ProfileNotifications({ profile }: { profile: Profile }) {
           />
           <p className="settings-help">
             {t(
-              'Publica los nombres y las cuentas atrás de este perfil en el sensor Zero Timers de las integraciones de Home Assistant conectadas a Zero.',
+              'Comparte los nombres y las cuentas atrás de este perfil con Home Assistant. Selecciona su sensor en los ajustes de temporizadores de cada panel.',
             )}
           </p>
         </>
@@ -92,8 +94,8 @@ export function ProfileNotifications({ profile }: { profile: Profile }) {
               label={t('Destino habitual en Home Assistant')}
               value={target}
               onChange={setTarget}
-              domains="notify,assist_satellite,media_player"
-              pattern={'(notify|assist_satellite|media_player)\\.[a-z0-9_]+'}
+              domains="notify,assist_satellite,media_player,panel"
+              pattern={'(notify|assist_satellite|media_player)\\.[a-z0-9_]+|panel\\.[a-f0-9]{32}'}
               notificationDestination
             />
             {target.startsWith('media_player.') && (
