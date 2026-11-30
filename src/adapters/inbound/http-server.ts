@@ -229,6 +229,7 @@ export function createHttpServer(
       }
       if (
         path === '/v1/voice/assistants' ||
+        path === '/v1/voice/panel-timers' ||
         path === '/v1/voice/turns' ||
         path.startsWith('/v1/voice/turns/')
       ) {
@@ -249,6 +250,8 @@ export function createHttpServer(
             .parse(Object.fromEntries(query));
           return send(200, await voice.assistants(input.search, input.offset, input.limit));
         }
+        if (req.method === 'GET' && path === '/v1/voice/panel-timers')
+          return send(200, await voice.panelTimers());
         if (req.method === 'POST' && path === '/v1/voice/turns') {
           const value = z
             .object({

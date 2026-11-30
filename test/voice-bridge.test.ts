@@ -29,12 +29,20 @@ test('HA discovers all assistant names without prompts and selects an agent with
     name: 'Planner',
     prompt: 'Private planner instructions',
   });
+  const panelTimers = {
+    count: 1,
+    timers: [{ name: 'Tea', duration: 240, remaining: 230, active: true }],
+  };
   const voice = new VoiceBridge(
     f.store,
     'assist_satellite.fixture',
     async () => 'telegram:1',
     async () => 'telegram:1',
     definitions,
+    async (session) => {
+      assert.equal(session, 'telegram:1');
+      return panelTimers;
+    },
   );
   const server = createHttpServer(
     f.config,
@@ -50,10 +58,14 @@ test('HA discovers all assistant names without prompts and selects an agent with
   const base = `http://127.0.0.1:${(server.address() as any).port}`;
   try {
     assert.equal((await fetch(base + '/v1/voice/assistants')).status, 401);
+    assert.equal((await fetch(base + '/v1/voice/panel-timers')).status, 401);
     const headers = {
       Authorization: `Bearer ${voiceToken(f.config.apiKey)}`,
       'Content-Type': 'application/json',
     };
+    const snapshot = await fetch(base + '/v1/voice/panel-timers?session=telegram:2', { headers });
+    assert.equal(snapshot.status, 200);
+    assert.deepEqual(await snapshot.json(), panelTimers);
     const page = (await (
       await fetch(base + '/v1/voice/assistants?limit=2', { headers })
     ).json()) as any;

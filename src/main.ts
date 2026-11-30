@@ -1046,6 +1046,12 @@ const codex = new AIAgent(
         return voiceUserSession(userId, zeroSettings, access, haClient);
       },
       assistantDefinitions,
+      async (session) => {
+        const profile = await access.forSession(session);
+        return profile?.owner && profile.enabled && profile.notifications?.sharePanelTimers
+          ? ruleRepository.panelTimers(session, new Date())
+          : { count: 0, timers: [] };
+      },
     ),
     zeroSettings,
     integrationAccess,

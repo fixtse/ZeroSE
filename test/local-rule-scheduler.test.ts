@@ -135,6 +135,15 @@ test('unchanged reminder tools create and deliver durably with no HA connection;
     const rule = (await f.repository.read(context.session, receipt.id))!;
     assert.equal(rule.scheduler_key, localSchedulerIdentity);
     assert.equal(rule.scheduler_state, 'installed');
+    const before = new Date(Date.parse(rule.next_at!) - 1000);
+    assert.deepEqual(await f.repository.panelTimers(context.session, before), {
+      count: 1,
+      timers: [{ name: 'Tea', duration: 1, remaining: 1, active: true }],
+    });
+    assert.deepEqual(await f.repository.panelTimers('telegram:2', before), {
+      count: 0,
+      timers: [],
+    });
     assert.equal(
       await f.rules.receive({
         id: rule.id,
@@ -153,6 +162,10 @@ test('unchanged reminder tools create and deliver durably with no HA connection;
     assert.equal(job.session, context.session);
     assert.equal((await f.rules.notification(job)).output, '⏲️ Temporizador: Tea');
     assert.equal((await f.repository.read(context.session, rule.id))?.status, 'completed');
+    assert.deepEqual(await f.repository.panelTimers(context.session, tick), {
+      count: 0,
+      timers: [],
+    });
     assert.equal((await f.rules.inspect(context.session, rule.id)).home_assistant, undefined);
   } finally {
     await f.close();

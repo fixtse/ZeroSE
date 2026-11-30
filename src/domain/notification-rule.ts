@@ -48,6 +48,7 @@ export interface NotificationRule {
   kind: 'reminder' | 'timer' | 'alert';
   message: string;
   assistant_request?: string;
+  duration_seconds?: number;
   notification_target?: NotificationTarget;
   notification_connection?: string;
   status: 'active' | 'paused' | 'cancelled' | 'completed' | 'expired';

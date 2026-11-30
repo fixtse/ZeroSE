@@ -64,6 +64,7 @@ export function registerNotificationTools(
         session: c.session,
         kind,
         message: a.message,
+        ...(kind === 'timer' ? { duration_seconds: a.duration_seconds } : {}),
         ...(a.assistant_request ? { assistant_request: a.assistant_request } : {}),
         ...(a.wake_date ? { wake_date: a.wake_date } : {}),
         status: 'active',

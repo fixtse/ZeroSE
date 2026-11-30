@@ -75,6 +75,7 @@ export interface Profile {
   notificationsMigrationPending?: boolean;
   notifications?: {
     reminderTarget?: { entity_id: string; tts_entity_id?: string } | null;
+    sharePanelTimers?: boolean;
     weather?: { mode: 'off' | 'important' | 'updates' | 'all'; routineIntervalHours: number };
     eventReminders: boolean;
     eventReminderMinutes?: number;

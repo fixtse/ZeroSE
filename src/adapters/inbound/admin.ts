@@ -62,6 +62,7 @@ const profileSchema = z.object({
   notifications: z
     .object({
       reminderTarget: notificationTarget.nullable().optional(),
+      sharePanelTimers: z.boolean().optional(),
       weather: z
         .object({
           mode: z.enum(['off', 'important', 'updates', 'all']),
@@ -1002,6 +1003,10 @@ export class Admin {
           notifications: input.notifications
             ? {
                 ...input.notifications,
+                ...(input.notifications.sharePanelTimers === undefined &&
+                previous?.notifications?.sharePanelTimers !== undefined
+                  ? { sharePanelTimers: previous.notifications.sharePanelTimers }
+                  : {}),
                 ...(input.notifications.reminderTarget === undefined &&
                 previous?.notifications?.reminderTarget !== undefined
                   ? { reminderTarget: previous.notifications.reminderTarget }

@@ -1,5 +1,8 @@
 /** Spanish source messages are stable lookup keys; never translate stored user content. */
 export const english: Record<string, string> = {
+  'Mostrar las cuentas atrás de Zero en los paneles': 'Show Zero countdowns on panels',
+  'Publica los nombres y las cuentas atrás de este perfil en el sensor Zero Timers de las integraciones de Home Assistant conectadas a Zero.':
+    'Publish timer names and countdowns from this profile to the Zero Timers sensor on Home Assistant integrations connected to Zero.',
   'Temporizadores y recordatorios': 'Timers and reminders',
   'Busca una habitación o un dispositivo. Zero usará el destino para nuevos avisos, salvo que pidas otro al crearlos.':
     'Search by room or device. Zero will use this destination for new alerts unless you choose another when creating them.',

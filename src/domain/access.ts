@@ -20,6 +20,7 @@ export const capabilities = [
 ] as const;
 export type Capability = (typeof capabilities)[number];
 export interface ProfileNotifications {
+  sharePanelTimers?: boolean;
   reminderTarget?: NotificationTarget | null;
   weather?: WeatherPreferences;
   eventReminders: boolean;

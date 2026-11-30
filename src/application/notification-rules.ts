@@ -308,6 +308,7 @@ export class NotificationRules {
       if (!seconds || seconds < 1 || seconds > 31_536_000)
         throw new Error('Supply snooze seconds between 1 and 31536000');
       rule.next_at = new Date(now.getTime() + seconds * 1000).toISOString();
+      if (rule.kind === 'timer') rule.duration_seconds = seconds;
       rule.status = 'active';
     } else throw new Error('Operation does not apply to the current rule state');
     // Invalidate callbacks/queued delivery before contacting HA, even if that request fails.

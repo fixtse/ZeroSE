@@ -73,6 +73,10 @@ export class VoiceBridge {
     private ownerSession: () => Promise<string | undefined>,
     private userSession?: (userId: string) => Promise<string | undefined>,
     private definitions?: Pick<AssistantDefinitions, 'get' | 'list'>,
+    private readPanelTimers?: (session: string) => Promise<{
+      count: number;
+      timers: { name: string; duration: number; remaining: number; active: boolean }[];
+    }>,
   ) {}
 
   private async session(userId?: string) {
@@ -121,6 +125,11 @@ export class VoiceBridge {
       offset,
       limit,
     };
+  }
+
+  async panelTimers() {
+    const session = await this.ownerSession();
+    return (session && (await this.readPanelTimers?.(session))) || { count: 0, timers: [] };
   }
 
   async result(id: string, userId?: string) {

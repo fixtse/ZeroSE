@@ -197,6 +197,7 @@ export function ProfileEditor({
     if (
       (changedMorning ||
         changedReminderTarget ||
+        (data.has('sharePanelTimers') && !current?.notifications?.sharePanelTimers) ||
         (data.has('weatherMode') &&
           data.get('weatherMode') !== 'off' &&
           data.get('weatherMode') !== current?.notifications?.weather?.mode) ||
@@ -230,9 +231,13 @@ export function ProfileEditor({
         (data.has('morningMode') ||
           data.has('dailyResetTime') ||
           data.has('weatherMode') ||
-          data.has('reminderTarget'))
+          data.has('reminderTarget') ||
+          data.has('sharePanelTimersPresent'))
           ? {
               notifications: {
+                ...(data.has('sharePanelTimersPresent')
+                  ? { sharePanelTimers: data.has('sharePanelTimers') }
+                  : {}),
                 ...(data.has('reminderTarget')
                   ? {
                       reminderTarget: reminderEntity

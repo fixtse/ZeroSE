@@ -28,7 +28,7 @@ async def main():
         Path(directory, "configuration.yaml").write_text("homeassistant:\n  name: Integration validation\n  latitude: 0\n  longitude: 0\n  elevation: 0\n  unit_system: metric\n  time_zone: UTC\n  currency: EUR\n  country: ES\nhttp:\n  server_port: 18123\n".replace("server_port: 18123", f"server_port: {port}"))
         hass = await async_setup_hass(RuntimeConfig(config_dir=directory))
         assert hass is not None
-        catalog_patch = None
+        catalog_patch = sensor_patch = None
         try:
             conversation_module = importlib.import_module("custom_components.assistant_zero.conversation")
             catalog_items = [{"id": "zero", "name": "Zero"}, {"id": "helper", "name": "Helper"}, {"id": "00000000-0000-4000-8000-000000000001", "name": "Planner"}]
@@ -37,6 +37,13 @@ async def main():
                 return {"items": list(catalog_items), "total": len(catalog_items)}
             catalog_patch = patch.object(conversation_module, "bridge_request", new=AsyncMock(side_effect=catalog_request))
             catalog_patch.start()
+            sensor_module = importlib.import_module("custom_components.assistant_zero.sensor")
+            sensor_value = {"count": 0, "timers": []}
+            async def sensor_request(hass_arg, settings, method, path):
+                assert method == "GET" and path == "/v1/voice/panel-timers"
+                return sensor_value
+            sensor_patch = patch.object(sensor_module, "request", new=AsyncMock(side_effect=sensor_request))
+            sensor_patch.start()
             assert await async_setup_component(hass, "assistant_zero", {})
             from relay_checks import verify_relay
             await verify_relay(hass)
@@ -167,6 +174,20 @@ async def main():
                 entities = er.async_get(hass)
                 entity_id = entities.async_get_entity_id("conversation", "assistant_zero", "assistant_zero")
                 assert entity_id == "conversation.zero", entity_id
+                sensor_id = entities.async_get_entity_id("sensor", "assistant_zero", entry.entry_id + "_timers")
+                assert sensor_id == "sensor.zero_timers", sensor_id
+                idle = {"schema": "onx.timer.v1", "state": "idle", "name": "", "duration": 0,
+                        "remaining": 0, "count": 0, "timers": []}
+                assert json.loads(hass.states.get(sensor_id).state) == idle
+                active = {"name": "Café", "duration": 240, "remaining": 239, "active": True}
+                sensor_value = {"count": 10, "timers": [active, {**active, "name": "🍵" * 200}]}
+                await hass.services.async_call("homeassistant", "update_entity", {"entity_id": sensor_id}, blocking=True)
+                raw = hass.states.get(sensor_id).state
+                countdown = json.loads(raw)
+                assert len(raw.encode()) <= 255 and countdown["count"] == 10, raw
+                assert countdown["state"] == "active" and countdown["remaining"] == 239, raw
+                assert countdown["timers"][0] == ["Zero · Café", 240, 239, 1], raw
+                sensor_value = {"count": 0, "timers": []}
                 device = dr.async_get(hass).async_get(entities.async_get(entity_id).device_id)
                 assert device.configuration_url == "http://zero.invalid:8788/admin", device
                 device_id = device.id
@@ -392,6 +413,8 @@ async def main():
             await hass.async_stop(force=True)
             if catalog_patch:
                 catalog_patch.stop()
+            if sensor_patch:
+                sensor_patch.stop()
 
 
 asyncio.run(main())

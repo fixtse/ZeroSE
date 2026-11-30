@@ -10,6 +10,7 @@ import type { NotificationRule } from '../../domain/notification-rule.js';
 import { sessionAddress } from '../../domain/access.js';
 import type { LocalDeadlineRepository } from '../../application/local-rule-scheduler.js';
 import type { RuleRetentionPort } from '../../application/rule-retention.js';
+import { localSchedulerIdentity } from '../../domain/local-deadline.js';
 
 const terminalStatuses = ['completed', 'expired', 'cancelled'];
 
@@ -123,6 +124,53 @@ export class PostgresRules implements RuleRepository, LocalDeadlineRepository, R
   async byId(id: string) {
     const [row] = await this.db.select().from(rules).where(eq(rules.id, id));
     return row ? this.decode(row) : undefined;
+  }
+  async panelTimers(session: string, now: Date) {
+    const state = sql<string>`${rules.value}->>'status'`;
+    const deadline = sql<string>`${rules.value}->>'next_at'`;
+    const rows = await this.db
+      .select({
+        value: rules.value,
+        created: rules.created,
+        total: sql<number>`count(*) over()`.mapWith(Number),
+      })
+      .from(rules)
+      .where(
+        and(
+          eq(rules.session, session),
+          eq(sql`${rules.value}->>'kind'`, 'timer'),
+          eq(sql`${rules.value}->>'scheduler_key'`, localSchedulerIdentity),
+          eq(sql`${rules.value}->>'scheduler_state'`, 'installed'),
+          sql`${rules.value}->>'assistant_request' IS NULL`,
+          sql`(${state} = 'paused' OR (${state} = 'active' AND ${deadline} > ${now.toISOString()}))`,
+        ),
+      )
+      .orderBy(
+        state,
+        sql`CASE WHEN ${state} = 'active' THEN ${deadline} END`,
+        sql`(${rules.value}->>'remaining_seconds')::numeric NULLS LAST`,
+        rules.id,
+      )
+      .limit(8);
+    return {
+      count: rows[0]?.total ?? 0,
+      timers: rows.map(({ value, created }) => {
+        const active = value.status === 'active';
+        const deadlineMs = Date.parse(value.next_at || '');
+        const remaining = Math.max(
+          0,
+          Math.ceil(active ? (deadlineMs - now.getTime()) / 1000 : value.remaining_seconds || 0),
+        );
+        const original =
+          value.duration_seconds || Math.round((deadlineMs - created.getTime()) / 1000);
+        return {
+          name: value.message,
+          duration: Math.max(remaining, original || 0),
+          remaining,
+          active,
+        };
+      }),
+    };
   }
   async dueLocal(now: Date, limit: number) {
     const rows = await this.db

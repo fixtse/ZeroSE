@@ -60,6 +60,22 @@ export function ProfileNotifications({ profile }: { profile: Profile }) {
     );
   return (
     <section className="provider-settings">
+      {profile.owner && (
+        <>
+          <input type="hidden" name="sharePanelTimersPresent" value="true" />
+          <CheckField
+            id="profile-share-panel-timers"
+            name="sharePanelTimers"
+            label={t('Mostrar las cuentas atrás de Zero en los paneles')}
+            defaultChecked={profile.notifications?.sharePanelTimers === true}
+          />
+          <p className="settings-help">
+            {t(
+              'Publica los nombres y las cuentas atrás de este perfil en el sensor Zero Timers de las integraciones de Home Assistant conectadas a Zero.',
+            )}
+          </p>
+        </>
+      )}
       {profile.hasHomeAssistant && (
         <>
           <h3>{t('Temporizadores y recordatorios')}</h3>

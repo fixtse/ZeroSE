@@ -183,6 +183,12 @@ text-to-speech engine. Expose the destination and any selected speech engine
 to Assist. Countdown requests recognized as native Assist timers run on the
 satellite that heard you.
 
+To show Zero's running countdowns on Room Companion, enable **Show Zero
+countdowns on panels** in the owner profile's **Notifications** settings.
+On every panel that should follow the countdowns, add Home Assistant's
+`sensor.zero_timers` as a timer source. The sensor publishes the
+`onx.timer.v1` format. Zero remains the place to pause or cancel these timers.
+
 ## Your assistant, your settings
 
 The web admin interface brings assistants, users, connections, AI providers and
