@@ -186,8 +186,9 @@ satellite that heard you.
 To show Zero's running countdowns on Room Companion, enable **Show Zero
 countdowns on panels** in the owner profile's **Notifications** settings.
 On every panel that should follow the countdowns, add Home Assistant's
-`sensor.zero_timers` as a timer source. The sensor publishes the
-`onx.timer.v1` format. Zero remains the place to pause or cancel these timers.
+`sensor.zero_timers` as a timer source. The sensor state is active,
+paused, or idle. Its attributes provide timer names, durations, remaining
+time, and deadlines. Pause or cancel these timers in Zero.
 
 ## Your assistant, your settings
 

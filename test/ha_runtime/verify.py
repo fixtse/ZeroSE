@@ -176,17 +176,25 @@ async def main():
                 assert entity_id == "conversation.zero", entity_id
                 sensor_id = entities.async_get_entity_id("sensor", "assistant_zero", entry.entry_id + "_timers")
                 assert sensor_id == "sensor.zero_timers", sensor_id
-                idle = {"schema": "onx.timer.v1", "state": "idle", "name": "", "duration": 0,
-                        "remaining": 0, "count": 0, "timers": []}
-                assert json.loads(hass.states.get(sensor_id).state) == idle
+                idle = hass.states.get(sensor_id)
+                assert idle.state == "idle" and idle.attributes["timers"] == []
+                assert idle.attributes["count"] == 0 and "schema" not in idle.attributes
                 active = {"name": "Café", "duration": 240, "remaining": 239, "active": True}
-                sensor_value = {"count": 10, "timers": [active, {**active, "name": "🍵" * 200}]}
+                paused = {"name": "Tea", "duration": 300, "remaining": 130, "active": False}
+                sensor_value = {"count": 10, "timers": [active] + [paused] * 7}
                 await hass.services.async_call("homeassistant", "update_entity", {"entity_id": sensor_id}, blocking=True)
-                raw = hass.states.get(sensor_id).state
-                countdown = json.loads(raw)
-                assert len(raw.encode()) <= 255 and countdown["count"] == 10, raw
-                assert countdown["state"] == "active" and countdown["remaining"] == 239, raw
-                assert countdown["timers"][0] == ["Zero · Café", 240, 239, 1], raw
+                countdown = hass.states.get(sensor_id)
+                assert countdown.state == "active" and countdown.attributes["count"] == 10
+                assert countdown.attributes["duration"] == 240 and countdown.attributes["remaining"] == 239
+                assert len(countdown.attributes["timers"]) == 8
+                first, second = countdown.attributes["timers"][:2]
+                assert first["label"] == "Café" and first["remaining"] == "0:03:59"
+                assert first["status"] == "active" and first["local_time_iso"]
+                assert second["status"] == "paused" and second["local_time_iso"] is None
+                sensor_value = {"count": 1, "timers": [paused]}
+                await hass.data["entity_components"]["sensor"].get_entity(sensor_id).coordinator.async_refresh()
+                await hass.async_block_till_done()
+                assert hass.states.get(sensor_id).state == "paused"
                 sensor_value = {"count": 0, "timers": []}
                 device = dr.async_get(hass).async_get(entities.async_get(entity_id).device_id)
                 assert device.configuration_url == "http://zero.invalid:8788/admin", device
