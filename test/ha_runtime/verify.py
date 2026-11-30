@@ -7,7 +7,8 @@ from pathlib import Path
 import shutil
 import tempfile
 from ipaddress import ip_address
-from unittest.mock import AsyncMock, patch
+from dataclasses import replace
+from unittest.mock import AsyncMock, Mock, patch
 
 from homeassistant.bootstrap import async_setup_hass
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
@@ -216,12 +217,14 @@ async def main():
             admin_user = await hass.auth.async_create_user("Android admin", group_ids=[GROUP_ID_ADMIN])
             assert admin_user.is_admin and admin_user.is_active
             conversation_module = importlib.import_module("custom_components.assistant_zero.conversation")
+            from custom_components.assistant_zero.client import TurnResult
             entity = conversation_module.ZeroConversation(entry)
             entity.hass = hass
-            phone_input = SimpleNamespace(language="es", conversation_id=None,
+            phone_input = conversation_component.ConversationInput(language="es", conversation_id=None,
+                agent_id=entity_id,
                 device_id="android-phone", satellite_id=None, text="Who am I?",
                 context=Context(user_id=admin_user.id))
-            with patch.object(conversation_module, "converse", new=AsyncMock(return_value="Personal reply")) as converse:
+            with patch.object(conversation_module, "converse_turn", new=AsyncMock(return_value=TurnResult("Personal reply"))) as converse:
                 result = await entity.async_process(phone_input)
                 assert result.response.speech["plain"]["speech"] == "Personal reply", result
                 assert converse.call_args.kwargs["ha_user_id"] == admin_user.id
@@ -266,9 +269,40 @@ async def main():
             assert entry.data["satellite_ids"] == [voice_sat.entity_id, panel_sat.entity_id], entry.data
             owners = conversation_module.ZeroConversation(entry)
             owners.hass = hass
-            spoken = lambda satellite, device: SimpleNamespace(language="es", conversation_id=None, device_id=device,
-                satellite_id=satellite, text="Show the lamp", context=Context())
-            with patch.object(conversation_module, "converse", new=AsyncMock(return_value="Shown")) as converse:
+            def spoken(satellite, device, text="Show the lamp"):
+                return conversation_component.ConversationInput(
+                    language="es", conversation_id=None, device_id=device, satellite_id=satellite,
+                    agent_id=entity_id, text=text, context=Context(),
+                )
+
+            # The second satellite gets the timer and its cancellation even though
+            # the first satellite is the configured Zero identity.
+            from homeassistant.components.intent import TimerEventType, async_register_timer_handler
+            primary_timer_events = Mock()
+            timer_events = Mock()
+            unregister_primary = async_register_timer_handler(hass, speaker.id, primary_timer_events)
+            unregister_timer = async_register_timer_handler(hass, panel.id, timer_events)
+            try:
+                with patch.object(conversation_module, "converse_turn", new=AsyncMock()) as bridge:
+                    result = await owners.async_process(spoken(panel_sat.entity_id, panel.id, "Pon un temporizador de 5 minutos"))
+                    assert result.response.error_code is None and result.response.speech, result
+                    timer_events.assert_called_once()
+                    event, timer = timer_events.call_args.args
+                    assert event is TimerEventType.STARTED and timer.device_id == panel.id
+                    assert timer.seconds_left == 300, timer
+                    result = await owners.async_process(spoken(panel_sat.entity_id, panel.id, "Cancela el temporizador"))
+                    assert result.response.error_code is None, result
+                    assert timer_events.call_args.args[0] is TimerEventType.CANCELLED
+                    primary_timer_events.assert_not_called()
+                    unsupported = replace(phone_input, text="Pon un temporizador de 5 minutos")
+                    result = await owners.async_process(unsupported)
+                    assert result.response.error_code is not None, result
+                    bridge.assert_not_awaited()
+            finally:
+                unregister_timer()
+                unregister_primary()
+            print("Real HA Assist timers: start and cancel on the originating satellite, with no Zero bridge submission")
+            with patch.object(conversation_module, "converse_turn", new=AsyncMock(return_value=TurnResult("Shown"))) as converse:
                 result = await owners.async_process(spoken(panel_sat.entity_id, panel.id))
                 assert result.response.speech["plain"]["speech"] == "Shown", result
                 assert converse.call_args.args[2] == voice_sat.entity_id
@@ -278,7 +312,7 @@ async def main():
                 assert refused.response.error_code is not None and converse.await_count == 2
             # Removing a device from the list revokes it, including the primary one.
             hass.config_entries.async_update_entry(entry, data={**entry.data, "satellite_ids": [panel_sat.entity_id]})
-            with patch.object(conversation_module, "converse", new=AsyncMock(return_value="Shown")) as converse:
+            with patch.object(conversation_module, "converse_turn", new=AsyncMock(return_value=TurnResult("Shown"))) as converse:
                 refused = await owners.async_process(spoken(voice_sat.entity_id, speaker.id))
                 assert refused.response.error_code is not None and converse.await_count == 0
             hass.config_entries.async_update_entry(entry, data={key: value for key, value in entry.data.items() if key != "satellite_ids"})
@@ -286,20 +320,20 @@ async def main():
             # an anonymous device never gains the owner fallback from its absence.
             without_satellite = conversation_module.ZeroConversation(SimpleNamespace(data={key: value for key, value in entry.data.items() if key != 'satellite_id'}))
             without_satellite.hass = hass
-            with patch.object(conversation_module, 'converse', new=AsyncMock(return_value='User reply')) as converse:
+            with patch.object(conversation_module, "converse_turn", new=AsyncMock(return_value=TurnResult("User reply"))) as converse:
                 result = await without_satellite.async_process(phone_input)
                 assert result.response.speech['plain']['speech'] == 'User reply'
                 assert converse.call_args.args[2] is None
                 assert converse.call_args.kwargs['ha_user_id'] == admin_user.id
-                anonymous = SimpleNamespace(**{**vars(phone_input), 'context': Context()})
+                anonymous = replace(phone_input, context=Context())
                 await without_satellite.async_process(anonymous)
                 assert converse.await_count == 1
-            with patch.object(conversation_module, "converse", new=AsyncMock(side_effect=conversation_module.AccessDenied())) as converse:
+            with patch.object(conversation_module, "converse_turn", new=AsyncMock(side_effect=conversation_module.AccessDenied())) as converse:
                 result = await entity.async_process(phone_input)
                 assert result.response.error_code is not None
                 assert converse.await_count == 1
             # An inactive or absent user never gets a phone-to-owner fallback.
-            with patch.object(conversation_module, "converse", new=AsyncMock()) as converse:
+            with patch.object(conversation_module, "converse_turn", new=AsyncMock()) as converse:
                 with patch.object(hass.auth, "async_get_user", new=AsyncMock(return_value=SimpleNamespace(is_active=False))):
                     await entity.async_process(phone_input)
                     converse.assert_not_awaited()
