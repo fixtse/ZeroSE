@@ -6,6 +6,7 @@ import type { NotificationRules } from '../../application/notification-rules.js'
 import type { HomeAssistantToolsPort } from '../../application/ports.js';
 import { sessionAddress } from '../../domain/access.js';
 import { isLocationCondition, type NotificationRule } from '../../domain/notification-rule.js';
+import { notificationTarget } from './notification-target.js';
 
 const seconds = z.number().int().min(1).max(31_536_000);
 const page = {
@@ -25,7 +26,7 @@ export function registerNotificationTools(
     : z.string().regex(/^(person|device_tracker)\.[a-z0-9_]+$/);
   const create = async (kind: NotificationRule['kind'], a: any, c: any) => {
     if (!sessionAddress(c.session))
-      throw new Error('Notifications require a Telegram chat recipient');
+      throw new Error('Notifications require a Telegram or Home Assistant profile');
     const next =
       kind === 'alert'
         ? null
@@ -79,23 +80,53 @@ export function registerNotificationTools(
         forecast_signature: null,
       },
       c.signal,
+      a.notification_target,
     );
-    return { id: rule.id, status: rule.status, next_at: rule.next_at, wake_date: rule.wake_date };
+    return {
+      id: rule.id,
+      status: rule.status,
+      next_at: rule.next_at,
+      wake_date: rule.wake_date,
+      notification_target: rule.notification_target,
+    };
   };
   const message = z.string().trim().min(1).max(1000);
   const assistantRequest = z.string().trim().min(1).max(4000);
   const executionDescription =
     ' Optional assistant_request runs a full assistant turn with this chat’s current tools and permissions when triggered; put the user-authorized task there and use message as its short label. Omit it for a plain notification.';
+  const deliveryDescription =
+    ' Uses the profile’s saved notification destination by default. For a user-requested override, find an output by room or device with notification_destinations and set notification_target to a notify or assist_satellite entity, or a media_player with a tts_entity_id. Ask which output to use if ambiguous. Use null for Telegram only.';
+
+  if (ha?.notificationDestinations)
+    tools.add(
+      'notification_destinations',
+      'Find permitted Home Assistant timer and reminder outputs by room, device or entity name. Paginated. Use tts to find a speech engine for a media player.',
+      z.object({
+        search: z.string().max(200).default(''),
+        domains: z
+          .array(z.enum(['notify', 'assist_satellite', 'media_player', 'tts']))
+          .min(1)
+          .max(4)
+          .optional(),
+        offset: page.offset,
+        limit: z.number().int().min(1).max(20).default(10),
+        result_offset: page.result_offset,
+      }),
+      async ({ result_offset, ...query }, context) =>
+        jsonPage(await ha.notificationDestinations!(query, context.signal), result_offset),
+    );
 
   tools.add(
     'reminder_create',
-    'Schedule a persistent Telegram reminder at a clock time, using an ISO datetime with timezone offset. For wake-up briefing requests use wake_reminder_create instead. Optional repeat_seconds repeats at a fixed elapsed interval (not local calendar days). Missed deadlines are not replayed after restart.' +
+    'Schedule a persistent reminder at a clock time, using an ISO datetime with timezone offset. For wake-up briefing requests use wake_reminder_create instead. Optional repeat_seconds repeats at a fixed elapsed interval (not local calendar days). Missed deadlines are not replayed after restart.' +
+      deliveryDescription +
       executionDescription,
     z.object({
       message,
       assistant_request: assistantRequest.optional(),
       at: z.iso.datetime({ offset: true }),
       repeat_seconds: seconds.min(60).optional(),
+      notification_target: notificationTarget.nullable().optional(),
     }),
     (a, c) => create('reminder', a, c),
   );
@@ -113,12 +144,14 @@ export function registerNotificationTools(
   );
   tools.add(
     'timer_start',
-    'Start a persistent countdown in seconds. The notification is queued only when due; no external connection is required.' +
+    'Start a persistent countdown in seconds. The notification is queued only when due.' +
+      deliveryDescription +
       executionDescription,
     z.object({
       message,
       assistant_request: assistantRequest.optional(),
       duration_seconds: seconds,
+      notification_target: notificationTarget.nullable().optional(),
     }),
     (a, c) => create('timer', a, c),
   );
@@ -162,6 +195,7 @@ export function registerNotificationTools(
         status,
         next_at,
         wake_date,
+        notification_target,
         remaining_seconds,
         repeat_seconds,
         condition,
@@ -181,6 +215,7 @@ export function registerNotificationTools(
           status,
           next_at,
           wake_date,
+          notification_target,
           remaining_seconds,
           repeat_seconds,
           condition,

@@ -20,6 +20,8 @@ export function HAEntityPicker({
   onSelect,
   pattern,
   assignment = false,
+  notificationDestination = false,
+  required,
 }: {
   profile: Profile;
   id: string;
@@ -32,6 +34,8 @@ export function HAEntityPicker({
   onSelect?: (value: string) => void;
   pattern?: string;
   assignment?: boolean;
+  notificationDestination?: boolean;
+  required?: boolean;
 }) {
   const t = useTranslations();
   const [local, setLocal] = useState(defaultValue);
@@ -64,6 +68,7 @@ export function HAEntityPicker({
             offset: String(offset),
             limit: '20',
             ...(assignment ? { purpose: 'location-assignment' } : {}),
+            ...(notificationDestination ? { purpose: 'notification-destination' } : {}),
           }),
         'GET',
         undefined,
@@ -86,7 +91,16 @@ export function HAEntityPicker({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [open, query, offset, domains, profile.bot, profile.chatId, assignment]);
+  }, [
+    open,
+    query,
+    offset,
+    domains,
+    profile.bot,
+    profile.chatId,
+    assignment,
+    notificationDestination,
+  ]);
   return (
     <div className="ha-entity-picker">
       <Label htmlFor={inputId}>{label}</Label>
@@ -106,6 +120,7 @@ export function HAEntityPicker({
           autoComplete="off"
           maxLength={200}
           pattern={pattern}
+          required={required}
           placeholder={domains.split(',')[0] + '.…'}
           onFocus={() => setOpen(true)}
           onKeyDown={(event) => {

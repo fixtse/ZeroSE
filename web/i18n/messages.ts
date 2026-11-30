@@ -1,5 +1,10 @@
 /** Spanish source messages are stable lookup keys; never translate stored user content. */
 export const english: Record<string, string> = {
+  'Temporizadores y recordatorios': 'Timers and reminders',
+  'Busca una habitación o un dispositivo. Zero usará el destino para nuevos avisos, salvo que pidas otro al crearlos.':
+    'Search by room or device. Zero will use this destination for new alerts unless you choose another when creating them.',
+  'Destino habitual en Home Assistant': 'Default Home Assistant destination',
+  'Motor de texto a voz': 'Text-to-speech engine',
   'Calorie Tracker no está disponible en esta conexión.':
     'Calorie Tracker is not available on this connection.',
   'No se pudieron cargar los usuarios de Calorie Tracker.': 'Could not load Calorie Tracker users.',

@@ -3,7 +3,7 @@ import type { Config } from '../domain/config.js';
 export interface AdminCatalogQuery {
   search: string;
   domains?: string;
-  purpose?: 'location-assignment';
+  purpose?: 'location-assignment' | 'notification-destination';
   id?: string;
   offset: number;
   limit: number;

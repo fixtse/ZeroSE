@@ -74,6 +74,7 @@ export interface Profile {
   speech?: SpeechSettings;
   notificationsMigrationPending?: boolean;
   notifications?: {
+    reminderTarget?: { entity_id: string; tts_entity_id?: string } | null;
     weather?: { mode: 'off' | 'important' | 'updates' | 'all'; routineIntervalHours: number };
     eventReminders: boolean;
     eventReminderMinutes?: number;

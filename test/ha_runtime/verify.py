@@ -253,6 +253,8 @@ async def main():
             origin = conversation_module.request_origin(hass, speaker.id, admin_user)
             assert origin == {"device": "Bedroom speaker", "area": "Origin bedroom", "entities": [shown.entity_id]}, origin
             assert conversation_module.request_origin(hass, "android-phone", admin_user) is None
+            from exposure_checks import verify_notification_destinations
+            await verify_notification_destinations(hass, panel, bedroom, admin_user)
             # Configure → Voice devices admits more owner satellites; their turns
             # use the configured satellite identity Zero knows.
             voice_sat = reg.async_get_or_create("assist_satellite", "assistant_zero", "owner-voice", device_id=speaker.id, suggested_object_id="owner_voice")
@@ -293,6 +295,11 @@ async def main():
                     result = await owners.async_process(spoken(panel_sat.entity_id, panel.id, "Cancela el temporizador"))
                     assert result.response.error_code is None, result
                     assert timer_events.call_args.args[0] is TimerEventType.CANCELLED
+                    result = await owners.async_process(spoken(panel_sat.entity_id, panel.id, "Pon un timer 4 minutos"))
+                    assert result.response.error_code is None, result
+                    event, timer = timer_events.call_args.args
+                    assert event is TimerEventType.STARTED and timer.seconds_left == 240
+                    await owners.async_process(spoken(panel_sat.entity_id, panel.id, "Cancela el temporizador"))
                     primary_timer_events.assert_not_called()
                     unsupported = replace(phone_input, text="Pon un temporizador de 5 minutos")
                     result = await owners.async_process(unsupported)

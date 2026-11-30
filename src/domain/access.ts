@@ -4,6 +4,7 @@ import type { MemoryPolicy } from './assistant-definition.js';
 import type { SpeechSettings } from './speech.js';
 import type { MemoryMode } from './memory.js';
 import type { Config } from './config.js';
+import type { NotificationTarget } from './notification-rule.js';
 
 export type BotId = string;
 // Existing database identities remain valid without reserving assistant names.
@@ -19,6 +20,7 @@ export const capabilities = [
 ] as const;
 export type Capability = (typeof capabilities)[number];
 export interface ProfileNotifications {
+  reminderTarget?: NotificationTarget | null;
   weather?: WeatherPreferences;
   eventReminders: boolean;
   eventReminderMinutes?: number;

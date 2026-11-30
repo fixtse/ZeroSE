@@ -1,12 +1,65 @@
 """Assist exposure checks against the pinned real HA policy and service registry."""
 import importlib
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from homeassistant.auth.const import GROUP_ID_ADMIN
 from homeassistant.components.homeassistant.const import DATA_EXPOSED_ENTITIES
 from homeassistant.components.homeassistant.exposed_entities import async_set_assistant_option
 from homeassistant.helpers.service import async_set_service_schema
+from homeassistant.helpers import entity_registry as er
+
+
+async def verify_notification_destinations(hass, device, room, user):
+    exposure = importlib.import_module("custom_components.assistant_zero.exposure")
+    registry = er.async_get(hass)
+    ids = {}
+    results, errors = [], []
+    connection = SimpleNamespace(user=user, send_result=lambda *args: results.append(args[1]),
+                                 send_error=lambda *args: errors.append(args[1]))
+
+    async def command(handler, **data):
+        results.clear()
+        errors.clear()
+        await handler.__wrapped__(hass, connection, {"id": 1, **data})
+        return results[-1] if results else None
+
+    def expose(entity, value):
+        async_set_assistant_option(hass, "conversation", entity, "should_expose", value)
+
+    try:
+        for domain in ("notify", "assist_satellite", "media_player", "tts"):
+            item = registry.async_get_or_create(domain, "assistant_zero", "notification-test",
+                                                device_id=device.id, suggested_object_id="zero_notification")
+            ids[domain] = item.entity_id
+            hass.states.async_set(item.entity_id, "idle")
+            expose(item.entity_id, True)
+        result = await command(exposure._notification_destinations, search=room.name.lower(),
+                               domains=["notify", "media_player"], offset=0, limit=1)
+        assert result["total"] == 2 and result["next_offset"] == 1, result
+        assert result["items"][0]["device"] == device.name and result["items"][0]["room"] == room.name, result
+        result = await command(exposure._notification_destinations, search=device.name.lower(),
+                               domains=["notify"], offset=0, limit=10)
+        assert [item["id"] for item in result["items"]] == [ids["notify"]], result
+        text = "light.zero_hidden"
+        with patch.object(type(hass.services), "async_call", new=AsyncMock()) as call:
+            for domain, action in (("notify", "send_message"), ("assist_satellite", "announce")):
+                assert await command(exposure._send_notification, entity_id=ids[domain], message=text) == {"accepted": True}
+                assert call.call_args.args == (domain, action, {"entity_id": ids[domain], "message": text})
+                assert call.call_args.kwargs["context"].user_id == user.id
+            assert await command(exposure._send_notification, entity_id=ids["media_player"],
+                                 tts_entity_id=ids["tts"], message=text) == {"accepted": True}
+            assert call.call_args.args == ("tts", "speak", {"entity_id": ids["tts"],
+                "media_player_entity_id": ids["media_player"], "message": text, "cache": False})
+            expose(ids["media_player"], False)
+            assert not await command(exposure._send_notification, entity_id=ids["media_player"],
+                                     tts_entity_id=ids["tts"], message=text)
+            assert call.await_count == 3 and errors == ["not_exposed"], errors
+    finally:
+        for entity in ids.values():
+            hass.states.async_remove(entity)
+            registry.async_remove(entity)
+    print("Real HA notification destinations: room and device discovery, screen and speech routing, exposure revocation passed")
 
 
 async def verify_exposure(hass):

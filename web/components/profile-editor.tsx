@@ -188,8 +188,15 @@ export function ProfileEditor({
         (data.get('morningMode') === 'entity' &&
           (data.get('morningEntity') !== current.notifications?.morning.entity ||
             data.get('morningState') !== current.notifications?.morning.state)));
+    const reminderEntity = String(data.get('reminderTarget') || '');
+    const reminderTts = String(data.get('reminderTts') || '');
+    const changedReminderTarget =
+      reminderEntity &&
+      (reminderEntity !== current?.notifications?.reminderTarget?.entity_id ||
+        reminderTts !== (current?.notifications?.reminderTarget?.tts_entity_id || ''));
     if (
       (changedMorning ||
+        changedReminderTarget ||
         (data.has('weatherMode') &&
           data.get('weatherMode') !== 'off' &&
           data.get('weatherMode') !== current?.notifications?.weather?.mode) ||
@@ -220,9 +227,22 @@ export function ProfileEditor({
           ? { calorieTrackerUserId: String(data.get('calorieTrackerUserId') || '') }
           : {}),
         ...(current &&
-        (data.has('morningMode') || data.has('dailyResetTime') || data.has('weatherMode'))
+        (data.has('morningMode') ||
+          data.has('dailyResetTime') ||
+          data.has('weatherMode') ||
+          data.has('reminderTarget'))
           ? {
               notifications: {
+                ...(data.has('reminderTarget')
+                  ? {
+                      reminderTarget: reminderEntity
+                        ? {
+                            entity_id: reminderEntity,
+                            ...(reminderTts ? { tts_entity_id: reminderTts } : {}),
+                          }
+                        : null,
+                    }
+                  : {}),
                 weather: data.has('weatherMode')
                   ? {
                       mode: String(data.get('weatherMode')),
@@ -242,7 +262,9 @@ export function ProfileEditor({
                     15,
                 ),
                 reset: {
-                  enabled: data.has('dailyReset'),
+                  enabled: data.has('dailyResetTime')
+                    ? data.has('dailyReset')
+                    : current.notifications?.reset?.enabled || false,
                   time: String(
                     data.get('dailyResetTime') || current.notifications?.reset?.time || '04:00',
                   ),

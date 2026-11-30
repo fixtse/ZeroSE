@@ -5,12 +5,13 @@ import { jsonRequest, jsonBody } from './http.js';
 import type { AdminCatalogQuery } from '../../application/admin-catalog.js';
 import { dailyWeatherEntity } from './weather-entity.js';
 import type { Config } from '../../domain/config.js';
+import type { NotificationTarget } from '../../domain/notification-rule.js';
 
 export class HomeAssistant {
   private exposure: HomeAssistantExposure;
   constructor(
     private config: Config['homeAssistant'],
-    command = homeAssistantCommand,
+    private command = homeAssistantCommand,
   ) {
     this.exposure = new HomeAssistantExposure(config, command);
   }
@@ -29,7 +30,28 @@ export class HomeAssistant {
   }
   async assistCommand(command: Record<string, unknown>, signal?: AbortSignal) {
     if (!this.config.token) throw new Error('Home Assistant token is not configured');
-    return homeAssistantCommand(this.config, command, signal ?? AbortSignal.timeout(15000));
+    return this.command(this.config, command, signal ?? AbortSignal.timeout(15000));
+  }
+  async sendNotification(target: NotificationTarget, message: string, signal?: AbortSignal) {
+    const result = await this.assistCommand(
+      { type: 'assistant_zero/assist/send_notification', ...target, message },
+      signal,
+    );
+    if (result?.accepted !== true)
+      throw new Error('Home Assistant delivery could not be confirmed');
+  }
+  async notificationDestinations(
+    query: { search: string; domains?: string[]; offset: number; limit: number },
+    signal?: AbortSignal,
+  ): Promise<{
+    items: { id: string; name: string; device: string; room: string }[];
+    total: number;
+    next_offset: number | null;
+  }> {
+    return this.assistCommand(
+      { type: 'assistant_zero/assist/notification_destinations', ...query },
+      signal,
+    );
   }
   async services(
     signal?: AbortSignal,
@@ -37,6 +59,25 @@ export class HomeAssistant {
     return this.request('services', undefined, signal);
   }
   async entityCatalog(query: AdminCatalogQuery, signal: AbortSignal) {
+    if (query.purpose === 'notification-destination') {
+      const page = await this.notificationDestinations(
+        {
+          search: query.search,
+          domains: query.domains?.split(','),
+          offset: query.offset,
+          limit: query.limit,
+        },
+        signal,
+      );
+      return {
+        total: page.total,
+        items: page.items.map(({ id, name, device, room }) => ({
+          id,
+          name: [...new Set([name, device, room].filter(Boolean))].join(' · '),
+          access: ['Assist'],
+        })),
+      };
+    }
     const assignment = query.purpose === 'location-assignment';
     if (
       assignment &&

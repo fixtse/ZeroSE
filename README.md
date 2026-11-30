@@ -174,6 +174,15 @@ Clock reminders and timers run in Zero and work without Home Assistant. Sensor,
 location and weather conditions run in Home Assistant. You simply describe what
 you want to happen.
 
+To also deliver timers and clock reminders through Home Assistant, choose a
+default destination under **Profiles → Notifications**, or name a room or device
+when creating one. For example, “In 20 minutes, remind me to check the oven on
+the kitchen panel.” Use a Room Companion notification entity for a screen
+message, an Assist satellite for speech, or a media player with a Home Assistant
+text-to-speech engine. Expose the destination and any selected speech engine
+to Assist. Countdown requests recognized as native Assist timers run on the
+satellite that heard you.
+
 ## Your assistant, your settings
 
 The web admin interface brings assistants, users, connections, AI providers and

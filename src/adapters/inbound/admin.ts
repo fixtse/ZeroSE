@@ -1,6 +1,7 @@
 import type { ProfileToolsAdmin } from './profile-tools-admin.js';
 import { replyLanguages } from '../../domain/language.js';
 import { profileNotifications } from '../../application/profile-notifications.js';
+import { notificationTarget } from './notification-target.js';
 import type { HomeAssistantConnections } from '../../application/home-assistant-connections.js';
 import type { GoogleDestinations } from '../../application/google-destinations.js';
 import { AIAdmin, modelPermissionsSchema } from './ai-admin.js';
@@ -60,6 +61,7 @@ const profileSchema = z.object({
   respondToReplies: z.boolean().optional(),
   notifications: z
     .object({
+      reminderTarget: notificationTarget.nullable().optional(),
       weather: z
         .object({
           mode: z.enum(['off', 'important', 'updates', 'all']),
@@ -604,7 +606,7 @@ export class Admin {
         .object({
           search: z.string().max(200).default(''),
           id: z.string().min(1).max(100).optional(),
-          purpose: z.literal('location-assignment').optional(),
+          purpose: z.enum(['location-assignment', 'notification-destination']).optional(),
           domains: z
             .string()
             .regex(/^[a-z_]+(?:,[a-z_]+)*$/)
@@ -1000,6 +1002,10 @@ export class Admin {
           notifications: input.notifications
             ? {
                 ...input.notifications,
+                ...(input.notifications.reminderTarget === undefined &&
+                previous?.notifications?.reminderTarget !== undefined
+                  ? { reminderTarget: previous.notifications.reminderTarget }
+                  : {}),
                 weather: input.notifications.weather ?? previous?.notifications?.weather,
                 eventReminderMinutes:
                   input.notifications.eventReminderMinutes ??

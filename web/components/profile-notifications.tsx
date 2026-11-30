@@ -11,6 +11,7 @@ export function ProfileNotifications({ profile }: { profile: Profile }) {
   const [events, setEvents] = useState(profile.notifications?.eventReminders || false);
   const [reset, setReset] = useState(profile.notifications?.reset?.enabled || false);
   const [mode, setMode] = useState(profile.notifications?.morning.mode || 'off');
+  const [target, setTarget] = useState(profile.notifications?.reminderTarget?.entity_id || '');
   const [weatherState, setWeatherState] = useState('checking');
   const savedWeatherMode = profile.notifications?.weather?.mode || 'off';
   useEffect(() => {
@@ -59,6 +60,42 @@ export function ProfileNotifications({ profile }: { profile: Profile }) {
     );
   return (
     <section className="provider-settings">
+      {profile.hasHomeAssistant && (
+        <>
+          <h3>{t('Temporizadores y recordatorios')}</h3>
+          <p className="settings-help">
+            {t(
+              'Busca una habitación o un dispositivo. Zero usará el destino para nuevos avisos, salvo que pidas otro al crearlos.',
+            )}
+          </p>
+          <div className="settings-grid">
+            <HAEntityPicker
+              profile={profile}
+              id="profile-reminder-target"
+              name="reminderTarget"
+              label={t('Destino habitual en Home Assistant')}
+              value={target}
+              onChange={setTarget}
+              domains="notify,assist_satellite,media_player"
+              pattern={'(notify|assist_satellite|media_player)\\.[a-z0-9_]+'}
+              notificationDestination
+            />
+            {target.startsWith('media_player.') && (
+              <HAEntityPicker
+                profile={profile}
+                id="profile-reminder-tts"
+                name="reminderTts"
+                label={t('Motor de texto a voz')}
+                domains="tts"
+                defaultValue={profile.notifications?.reminderTarget?.tts_entity_id}
+                pattern={'tts\\.[a-z0-9_]+'}
+                notificationDestination
+                required
+              />
+            )}
+          </div>
+        </>
+      )}
       {profile.source !== 'home_assistant' ? (
         <>
           <h3>{t('Avisos del tiempo')}</h3>

@@ -1,7 +1,7 @@
 {
   "assistant_zero": {
     "repository": "https://github.com/fixtse/ha-zero-assistant",
-    "revision": "e460c209bd856aa9440c5d894510e8ee7b690372",
-    "version": "1.15.1"
+    "revision": "0102d44fcbf06cebc066293fdba56315679be420",
+    "version": "1.16.0"
   }
 }

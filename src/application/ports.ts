@@ -111,6 +111,10 @@ export interface HomeAssistantPort {
   forecast(signal?: AbortSignal, type?: 'daily' | 'hourly'): Promise<unknown>;
 }
 export interface HomeAssistantToolsPort extends HomeAssistantPort {
+  notificationDestinations?(
+    query: { search: string; domains?: string[]; offset: number; limit: number },
+    signal?: AbortSignal,
+  ): Promise<unknown>;
   location(signal?: AbortSignal): Promise<unknown>;
   locationEntities?(
     search: string,

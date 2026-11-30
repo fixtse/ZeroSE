@@ -4,6 +4,7 @@ import {
   isLocationCondition,
   type LocationCondition,
   type NotificationRule,
+  type NotificationTarget,
 } from '../domain/notification-rule.js';
 import type { Job } from '../domain/models.js';
 import type { JobResult } from './use-cases/contracts.js';
@@ -82,6 +83,13 @@ export class NotificationRules {
       schedulerKey?: string,
     ) => Promise<RuleScope>,
     readonly wakeProfile?: (session: string) => Promise<{ enabled: boolean; date: string }>,
+    private resolveNotificationTarget?: (
+      session: string,
+      target: NotificationTarget | null | undefined,
+      signal?: AbortSignal,
+    ) => Promise<
+      { notification_target: NotificationTarget; notification_connection: string } | undefined
+    >,
   ) {}
   /** Legacy entry point retained for stored identities and compatibility. */
   async ensureOwnerWeather(session: string, sleepEntity: string | null = 'input_boolean.dormir') {
@@ -216,6 +224,7 @@ export class NotificationRules {
   async create(
     value: Omit<NotificationRule, 'id' | 'version' | 'generation'>,
     signal?: AbortSignal,
+    target?: NotificationTarget | null,
   ) {
     if (value.kind !== 'alert' && value.next_at) {
       const deadline = Date.parse(value.next_at);
@@ -225,6 +234,14 @@ export class NotificationRules {
     const scope = await this.scope(value.session, value.kind);
     if (!scope.enabled || !scope.scheduler)
       throw new Error('Rule scheduler is not available for this chat');
+    const notification =
+      value.kind !== 'alert' && !value.wake_date
+        ? await this.resolveNotificationTarget?.(value.session, target, signal)
+        : undefined;
+    if (target && !notification)
+      throw new Error('Home Assistant notification delivery is unavailable for this profile');
+    if (value.session.startsWith('home-assistant:') && !value.wake_date && !notification)
+      throw new Error('Choose a Home Assistant notification destination for this profile');
     if (!value.wake_date) await scope.scheduler.ready(signal);
     if (
       isLocationCondition(value.condition) &&
@@ -236,6 +253,7 @@ export class NotificationRules {
       );
     const rule = await this.repository.create({
       ...value,
+      ...notification,
       scheduler_state: value.wake_date ? 'installed' : 'installing',
       scheduler_key: value.wake_date ? undefined : scope.scheduler.identity,
     });

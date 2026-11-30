@@ -73,6 +73,49 @@ async function setup(startedAt = Date.now() - 10_000) {
   };
 }
 
+test('timer tools pin a resolved destination, honor an override and support Telegram only', async () => {
+  const f = await setup();
+  try {
+    const panel = { entity_id: 'notify.kitchen' };
+    const speaker = { entity_id: 'media_player.kitchen', tts_entity_id: 'tts.piper' };
+    const rules = new NotificationRules(
+      f.repository,
+      async () => ({ enabled: true, scheduler: f.scheduler }),
+      undefined,
+      async (_session, override) => {
+        const target = override === undefined ? panel : override;
+        return target
+          ? { notification_target: target, notification_connection: 'home' }
+          : undefined;
+      },
+    );
+    const tools = new Tools(f.store);
+    registerNotificationTools(tools, rules);
+    const context = { session: 'telegram:1', jobId: 'targets', signal: AbortSignal.timeout(5000) };
+    for (const [override, expected] of [
+      [undefined, panel],
+      [speaker, speaker],
+      [null, undefined],
+    ] as const) {
+      const receipt = (await tools.call(
+        'timer_start',
+        {
+          message: 'Tea',
+          duration_seconds: 20,
+          notification_target: override,
+        },
+        context,
+      )) as { id: string };
+      assert.deepEqual(
+        (await f.repository.read(context.session, receipt.id))?.notification_target,
+        expected,
+      );
+    }
+  } finally {
+    await f.close();
+  }
+});
+
 test('unchanged reminder tools create and deliver durably with no HA connection; competing ticks enqueue once', async () => {
   const f = await setup();
   try {

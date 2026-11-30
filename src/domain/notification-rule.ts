@@ -1,6 +1,11 @@
 import type { WeatherDeliveryState } from './weather-notifications.js';
 import type { WeatherChange } from './weather-change.js';
 
+export interface NotificationTarget {
+  entity_id: string;
+  tts_entity_id?: string;
+}
+
 export interface AlertCondition {
   source?: 'sensor';
   entity_id: string;
@@ -43,6 +48,8 @@ export interface NotificationRule {
   kind: 'reminder' | 'timer' | 'alert';
   message: string;
   assistant_request?: string;
+  notification_target?: NotificationTarget;
+  notification_connection?: string;
   status: 'active' | 'paused' | 'cancelled' | 'completed' | 'expired';
   next_at: string | null;
   repeat_seconds: number | null;

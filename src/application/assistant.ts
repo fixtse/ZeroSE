@@ -48,6 +48,7 @@ export class Assistant {
     }
   }
   private chat(job: Job): string | undefined {
+    if (job.session.startsWith('home-assistant:')) return undefined;
     return (
       job.payload.chatId ||
       (job.payload.kind === 'telegram' ? String(job.payload.message.chat.id) : undefined)

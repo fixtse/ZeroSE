@@ -75,7 +75,7 @@ import { HomeAssistantExposure } from './adapters/outbound/home-assistant-exposu
 import { HomeAssistant } from './adapters/outbound/home-assistant.js';
 import { Memory } from './application/memory.js';
 import { HomeAssistantSpeech } from './adapters/outbound/home-assistant-speech.js';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { Media } from './adapters/outbound/media.js';
 import { Telegram } from './adapters/outbound/telegram.js';
 import { Assistant } from './application/assistant.js';
@@ -367,6 +367,10 @@ const assistantTelegram = new AssistantTelegram(
 );
 
 const personalData = withMem0PersonalData(memoryRepository, new PostgresPersonalData(store.db));
+const notificationConnection = ({ url, token }: Config['homeAssistant']) =>
+  createHash('sha256')
+    .update(JSON.stringify([url.replace(/\/$/, ''), token]))
+    .digest('hex');
 const rules = new NotificationRules(
   ruleRepository,
   async (session, kind, schedulerKey) => {
@@ -389,7 +393,8 @@ const rules = new NotificationRules(
       enabled:
         !!address &&
         !!profile?.enabled &&
-        (await bots.isEnabled(address.bot)) &&
+        ((address.chatId.startsWith('ha:') && kind !== 'alert') ||
+          (await bots.isEnabled(address.bot))) &&
         (kind !== 'alert' ||
           (profile.capabilities.includes('homeAssistant') && !!scoped.homeAssistant.token)),
       scheduler,
@@ -401,6 +406,22 @@ const rules = new NotificationRules(
     return {
       enabled: !!profile?.enabled && profileNotifications(profile).morning.mode === 'entity',
       date: localClock(new Date(), profile?.timezone || config.timezone).day,
+    };
+  },
+  async (session, override, signal) => {
+    const profile = await access.forSession(session);
+    if (!profile?.enabled) return;
+    const target = override === undefined ? profileNotifications(profile).reminderTarget : override;
+    if (!target) return;
+    const connection = scopedConfig(config, profile).homeAssistant;
+    await new HomeAssistant(connection).assertExposed(
+      target.tts_entity_id ? [target.entity_id, target.tts_entity_id] : [target.entity_id],
+      signal,
+      true,
+    );
+    return {
+      notification_target: target,
+      notification_connection: notificationConnection(connection),
     };
   },
 );
@@ -467,6 +488,7 @@ async function canRespond(job: Job, result?: JobResult) {
   return (
     !!profile?.enabled &&
     ((job.payload.source === 'home_assistant_voice' && address.bot === 'zero') ||
+      (job.payload.kind === 'rule_notification' && address.chatId.startsWith('ha:')) ||
       (await bots.isEnabled(address.bot)))
   );
 }
@@ -708,8 +730,8 @@ const codex = new AIAgent(
         }).execute(job.payload.turn, context),
       morning: notify,
       event_reminders: notify,
-      rule_notification: async (job, context) =>
-        rules.notification(
+      rule_notification: async (job, context) => {
+        const result = await rules.notification(
           job,
           async (pending, rule) => {
             const change = weatherChangeSchema.safeParse(pending || job.payload.weather);
@@ -737,7 +759,31 @@ const codex = new AIAgent(
           },
           (await access.forSession(job.session))?.replyLanguage,
           (request) => processManagedMessage.executeNotification(job, context, request),
-        ),
+        );
+        if (result.deliver === false || !result.output.trim()) return result;
+        const rule = await ruleRepository.read(job.session, job.payload.ruleId);
+        if (!rule?.notification_target || !(await canRespond(job, result))) return result;
+        const profile = await access.forSession(job.session);
+        const connection = profile?.enabled && scopedConfig(config, profile).homeAssistant;
+        try {
+          if (!connection || notificationConnection(connection) !== rule.notification_connection)
+            throw new Error('Home Assistant connection changed');
+          await new HomeAssistant(connection).sendNotification(
+            rule.notification_target,
+            result.output.slice(0, 4000),
+            AbortSignal.any([context.signal, AbortSignal.timeout(30_000)]),
+          );
+        } catch (error) {
+          console.error(
+            JSON.stringify({ event: 'ha_notification_delivery_failed', rule: rule.id }),
+          );
+          if (job.session.startsWith('home-assistant:'))
+            throw new Error('Home Assistant notification delivery could not be confirmed', {
+              cause: error,
+            });
+        }
+        return result;
+      },
       reset: async (job) => {
         await store.reset(job.session);
         const profile = await access.forSession(job.session);
