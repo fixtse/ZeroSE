@@ -368,7 +368,15 @@ export function ProfileEditor({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t('¿Exponer esta ubicación a Assist?')}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {t(
+                confirmLocations?.some((id) =>
+                  /^(notify|assist_satellite|media_player|tts)\./.test(id),
+                )
+                  ? '¿Exponer estas entidades a Assist?'
+                  : '¿Exponer esta ubicación a Assist?',
+              )}
+            </AlertDialogTitle>
             <AlertDialogDescription>
               {t('Para usar')} {confirmLocations?.join(', ')}
               {t(

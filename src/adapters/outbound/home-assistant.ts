@@ -41,15 +41,26 @@ export class HomeAssistant {
       throw new Error('Home Assistant delivery could not be confirmed');
   }
   async notificationDestinations(
-    query: { search: string; domains?: string[]; offset: number; limit: number },
+    query: {
+      search: string;
+      domains?: string[];
+      assignment?: boolean;
+      offset: number;
+      limit: number;
+    },
     signal?: AbortSignal,
   ): Promise<{
     items: { id: string; name: string; device: string; room: string }[];
     total: number;
     next_offset: number | null;
   }> {
+    const { assignment, ...rest } = query;
     return this.assistCommand(
-      { type: 'assistant_zero/assist/notification_destinations', ...query },
+      {
+        type: 'assistant_zero/assist/notification_destinations',
+        ...rest,
+        ...(assignment ? { assignment: true } : {}),
+      },
       signal,
     );
   }
@@ -60,15 +71,16 @@ export class HomeAssistant {
   }
   async entityCatalog(query: AdminCatalogQuery, signal: AbortSignal) {
     if (query.purpose === 'notification-destination') {
+      const request = {
+        search: query.search,
+        domains: query.domains?.split(','),
+        offset: query.offset,
+        limit: query.limit,
+      };
       const page = await this.notificationDestinations(
-        {
-          search: query.search,
-          domains: query.domains?.split(','),
-          offset: query.offset,
-          limit: query.limit,
-        },
+        { ...request, assignment: true },
         signal,
-      );
+      ).catch(() => this.notificationDestinations(request, signal));
       return {
         total: page.total,
         items: page.items.map(({ id, name, device, room }) => ({

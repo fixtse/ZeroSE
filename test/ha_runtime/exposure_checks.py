@@ -55,6 +55,21 @@ async def verify_notification_destinations(hass, device, room, user):
             assert not await command(exposure._send_notification, entity_id=ids["media_player"],
                                      tts_entity_id=ids["tts"], message=text)
             assert call.await_count == 3 and errors == ["not_exposed"], errors
+            expose(ids["notify"], False)
+            hidden_default = await command(exposure._notification_destinations, search=device.name.lower(),
+                                           domains=["notify"], offset=0, limit=10)
+            assert hidden_default["items"] == [], hidden_default
+            hidden_assign = await command(exposure._notification_destinations, search=device.name.lower(),
+                                          domains=["notify"], assignment=True, offset=0, limit=10)
+            assert [item["id"] for item in hidden_assign["items"]] == [ids["notify"]], hidden_assign
+            pending = await command(exposure._expose_notification_destinations,
+                                    entity_ids=[ids["notify"]], confirmed=False)
+            assert pending == {"confirmationRequired": [ids["notify"]]}, pending
+            exposed = await command(exposure._expose_notification_destinations,
+                                    entity_ids=[ids["notify"]], confirmed=True)
+            assert exposed == {"exposed": [ids["notify"]]}, exposed
+            assert await command(exposure._send_notification, entity_id=ids["notify"], message=text) == {"accepted": True}
+            assert call.await_count == 4, call.await_count
     finally:
         for entity in ids.values():
             hass.states.async_remove(entity)

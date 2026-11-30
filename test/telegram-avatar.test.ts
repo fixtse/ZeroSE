@@ -84,3 +84,20 @@ test('admin photo endpoint serves registered groups through their assistant conn
   );
   assert.deepEqual(response, { image: 'data:image/jpeg;base64,cGhvdG8=' });
 });
+
+test('Telegram.call closes idle keep-alive connections for JSON and FormData requests', async (t) => {
+  const seen: Record<string, string>[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init?: RequestInit) => {
+    seen.push((init?.headers || {}) as Record<string, string>);
+    return Response.json({ ok: true, result: { message_id: 1 } });
+  });
+  const telegram = new Telegram({ telegram: { token: 'test-token' } } as Config, {} as Media);
+  await telegram.call('sendMessage', { chat_id: '1', text: 'hi' });
+  const form = new FormData();
+  form.append('chat_id', '1');
+  await telegram.call('sendPhoto', form);
+  assert.deepEqual(seen, [
+    { 'Content-Type': 'application/json', Connection: 'close' },
+    { Connection: 'close' },
+  ]);
+});

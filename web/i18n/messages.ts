@@ -1020,6 +1020,7 @@ export const english: Record<string, string> = {
   '¿Eliminar integrante?': 'Delete member?',
   '¿Eliminar la conexión del perfil?': 'Delete the profile connection?',
   '¿Exponer esta ubicación a Assist?': 'Expose this location to Assist?',
+  '¿Exponer estas entidades a Assist?': 'Expose these entities to Assist?',
   '¿Quitar la imagen de': 'Remove the image for',
   '¿Registrar el webhook de': 'Register the webhook for',
   '¿Reprocesar todos los recuerdos?': 'Reprocess all memories?',

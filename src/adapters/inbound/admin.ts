@@ -213,6 +213,12 @@ export class Admin {
     return this;
   }
 
+  private exposeNotificationDestinations?: LocationExposure;
+  withNotificationDestinationExposure(expose: LocationExposure) {
+    this.exposeNotificationDestinations = expose;
+    return this;
+  }
+
   private googleDestinationSettings?: GoogleDestinations;
   withGoogleDestinations(settings: GoogleDestinations) {
     this.googleDestinationSettings = settings;
@@ -1117,21 +1123,43 @@ export class Admin {
           profile.homeAssistant?.locationEntity,
           profile.homeAssistant?.geocodedLocationEntity,
         ].filter((entity): entity is string => !!entity);
+        const reminderTarget = profile.notifications?.reminderTarget;
+        const changedNotificationTargets = input.notifications?.reminderTarget
+          ? [reminderTarget?.entity_id, reminderTarget?.tts_entity_id].filter(
+              (entity): entity is string => !!entity,
+            )
+          : [];
         if (
-          input.homeAssistant &&
           profile.enabled &&
           profile.capabilities.includes('homeAssistant') &&
-          !input.clearHomeAssistant &&
-          changedLocations.length &&
-          this.exposeLocations
+          !input.clearHomeAssistant
         ) {
-          const exposure = await this.exposeLocations(
-            scopedConfig(this.config, profile).homeAssistant,
-            changedLocations,
-            input.confirmLocationExposure,
-          );
-          if (exposure.confirmationRequired?.length) {
-            send(200, { saved: false, confirmationRequired: exposure.confirmationRequired });
+          const haConnection = scopedConfig(this.config, profile).homeAssistant;
+          const pendingExposure: string[] = [];
+          if (input.homeAssistant && changedLocations.length && this.exposeLocations) {
+            const exposure = await this.exposeLocations(
+              haConnection,
+              changedLocations,
+              input.confirmLocationExposure,
+            );
+            if (exposure.confirmationRequired?.length)
+              pendingExposure.push(...exposure.confirmationRequired);
+          }
+          if (
+            changedNotificationTargets.length &&
+            haConnection.token &&
+            this.exposeNotificationDestinations
+          ) {
+            const exposure = await this.exposeNotificationDestinations(
+              haConnection,
+              changedNotificationTargets,
+              input.confirmLocationExposure,
+            );
+            if (exposure.confirmationRequired?.length)
+              pendingExposure.push(...exposure.confirmationRequired);
+          }
+          if (pendingExposure.length) {
+            send(200, { saved: false, confirmationRequired: [...new Set(pendingExposure)] });
             return true;
           }
         }

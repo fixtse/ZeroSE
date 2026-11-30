@@ -13,9 +13,32 @@ export class HomeAssistantExposure {
     if (!ids.length) return { exposed: [] };
     if (ids.some((id) => !/^(person|device_tracker|sensor)\.[a-z0-9_]+$/.test(id)))
       throw new Error('Invalid location assignment');
+    return this.expose('assistant_zero/assist/expose_locations', ids, confirmed, 'location');
+  }
+  async notificationDestinations(
+    entities: string[],
+    confirmed: boolean,
+  ): Promise<LocationExposureResult> {
+    const ids = [...new Set(entities.filter(Boolean))];
+    if (!ids.length) return { exposed: [] };
+    if (ids.some((id) => !/^(notify|assist_satellite|media_player|tts)\.[a-z0-9_]+$/.test(id)))
+      throw new Error('Invalid notification destination');
+    return this.expose(
+      'assistant_zero/assist/expose_notification_destinations',
+      ids,
+      confirmed,
+      'notification destination',
+    );
+  }
+  private async expose(
+    type: string,
+    ids: string[],
+    confirmed: boolean,
+    label: string,
+  ): Promise<LocationExposureResult> {
     const result = await this.command(
       this.config,
-      { type: 'assistant_zero/assist/expose_locations', entity_ids: ids, confirmed },
+      { type, entity_ids: ids, confirmed },
       AbortSignal.timeout(15000),
     );
     const changed = result?.exposed;
@@ -30,7 +53,7 @@ export class HomeAssistantExposure {
             !items.every((id) => typeof id === 'string' && ids.includes(id))),
       )
     )
-      throw new Error('Invalid location exposure response');
+      throw new Error(`Invalid ${label} exposure response`);
     return result;
   }
   async filter(entities: string[], signal?: AbortSignal, control = false, assignment = false) {

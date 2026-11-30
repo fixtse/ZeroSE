@@ -36,8 +36,11 @@ export class Telegram {
         method: 'POST',
         signal,
         ...(form
-          ? { body }
-          : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+          ? { headers: { Connection: 'close' }, body }
+          : {
+              headers: { 'Content-Type': 'application/json', Connection: 'close' },
+              body: JSON.stringify(body),
+            }),
       },
       'Telegram',
     );

@@ -127,3 +127,65 @@ test('assigned weather, shopping and task entities do not grant read or write ac
   await assert.rejects(tasks.createTask({ title: 'Task' }), /not exposed/);
   assert.equal(requests, 0);
 });
+
+test('notification destination assignment discovery and confirmation-gated exposure validate domains and responses', async () => {
+  const config = ConfigSchema.parse({
+    homeAssistant: { url: 'https://ha.example', token: 'test-only' },
+  }).homeAssistant;
+  const commands: Record<string, unknown>[] = [];
+  const exposure = new HomeAssistantExposure(config, async (_config, command) => {
+    commands.push(command);
+    return command.confirmed
+      ? { exposed: command.entity_ids }
+      : { confirmationRequired: command.entity_ids };
+  });
+  await assert.rejects(
+    exposure.notificationDestinations(['light.bedroom'], false),
+    /Invalid notification destination/,
+  );
+  assert.deepEqual(
+    await exposure.notificationDestinations(['notify.bedroom_panel_message'], false),
+    { confirmationRequired: ['notify.bedroom_panel_message'] },
+  );
+  assert.deepEqual(
+    await exposure.notificationDestinations(['notify.bedroom_panel_message'], true),
+    { exposed: ['notify.bedroom_panel_message'] },
+  );
+  assert.equal(commands[0].type, 'assistant_zero/assist/expose_notification_destinations');
+  assert.equal(commands[1].confirmed, true);
+
+  const catalogCommands: Record<string, unknown>[] = [];
+  const ha = new HomeAssistant(config, async (_config, command) => {
+    catalogCommands.push(command);
+    return {
+      items: [
+        {
+          id: 'notify.bedroom_panel_message',
+          name: 'Panel message',
+          device: 'ONX3248G035',
+          room: 'Bedroom',
+        },
+      ],
+      total: 1,
+      next_offset: null,
+    };
+  });
+  const catalog = await ha.entityCatalog(
+    {
+      search: 'panel',
+      domains: 'notify,assist_satellite,media_player',
+      purpose: 'notification-destination',
+      offset: 0,
+      limit: 20,
+    },
+    AbortSignal.timeout(1000),
+  );
+  assert.equal(catalogCommands[0].assignment, true);
+  assert.deepEqual(catalog.items, [
+    {
+      id: 'notify.bedroom_panel_message',
+      name: 'Panel message · ONX3248G035 · Bedroom',
+      access: ['Assist'],
+    },
+  ]);
+});

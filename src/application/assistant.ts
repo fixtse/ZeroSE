@@ -137,8 +137,20 @@ export class Assistant {
       await this.store.finish(job.id, result.output);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Assistant failed';
+      const cause =
+        error instanceof Error &&
+        typeof (error.cause as { code?: unknown } | undefined)?.code === 'string'
+          ? (error.cause as { code: string }).code
+          : undefined;
       await this.store.fail(job.id, message);
-      console.error(JSON.stringify({ event: 'job_failed', job: job.id, kind: job.payload.kind }));
+      console.error(
+        JSON.stringify({
+          event: 'job_failed',
+          job: job.id,
+          kind: job.payload.kind,
+          ...(cause ? { cause } : {}),
+        }),
+      );
       const chat = this.chat(job);
       if (chat && telegram && (await this.canRespond(job)))
         await telegram

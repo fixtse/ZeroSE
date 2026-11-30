@@ -148,6 +148,11 @@ const exposeLocationEntities = (
   entities: string[],
   confirmed: boolean,
 ) => new HomeAssistantExposure(connection).locations(entities, confirmed);
+const exposeNotificationDestinationEntities = (
+  connection: Config['homeAssistant'],
+  entities: string[],
+  confirmed: boolean,
+) => new HomeAssistantExposure(connection).notificationDestinations(entities, confirmed);
 const config = await loadRuntimeConfig();
 mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
 const store = await Store.open(
@@ -994,6 +999,7 @@ const codex = new AIAgent(
       }),
     )
     .withLocationExposure(exposeLocationEntities)
+    .withNotificationDestinationExposure(exposeNotificationDestinationEntities)
     .withHomeAssistantConnection(homeAssistantConnection)
     .withHomeAssistantConnections(
       new HomeAssistantConnections(
