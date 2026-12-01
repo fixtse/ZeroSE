@@ -64,7 +64,7 @@ test('existing pre-cleanup database upgrades without losing saved assistant data
     const {
       rows: [history],
     } = await f.pool.query('SELECT count(*)::int AS count FROM __drizzle_migrations');
-    assert.equal(history.count, 10);
+    assert.equal(history.count, 11);
   } finally {
     await f.close();
   }

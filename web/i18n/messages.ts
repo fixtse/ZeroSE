@@ -22,6 +22,12 @@ export const english: Record<string, string> = {
   'Sin usuario asignado': 'No user assigned',
   'Usuario de Calorie Tracker': 'Calorie Tracker user',
   Calorías: 'Calories',
+  'Gastos compartidos': 'Shared expenses',
+  Cuentas: 'Expenses',
+  'Recargar cuentas': 'Reload expenses',
+  'Abrir en una pestaña nueva': 'Open in a new tab',
+  'Gastos compartidos de este chat. Edítalos aquí o desde el chat; cada moneda se salda por separado. Los enlaces que crea el asistente abren este mismo editor.':
+    'Shared expenses of this chat. Edit them here or from the chat; each currency is settled separately. Links created by the assistant open this same editor.',
   'Registro de comidas y calorías': 'Food and calorie logging',
   'Abrir repositorio': 'Open repository',
   'Aprueba la conexión y elige el perfil.': 'Approve the connection and choose the profile.',

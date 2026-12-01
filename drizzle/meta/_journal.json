@@ -71,6 +71,13 @@
       "when": 1796112000000,
       "tag": "0009_nutrition_capability",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796165041913,
+      "tag": "0010_expenses",
+      "breakpoints": true
     }
   ]
 }

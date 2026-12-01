@@ -413,3 +413,114 @@ export const groupMembers = pgTable(
     }).onDelete('cascade'),
   ],
 );
+
+const ledgerProfile = (name: string, table: { bot: any; chat_id: any }) =>
+  foreignKey({
+    name,
+    columns: [table.bot, table.chat_id],
+    foreignColumns: [accessProfiles.bot, accessProfiles.chat_id],
+  }).onDelete('cascade');
+
+export const expensePeople = pgTable(
+  'expense_people',
+  {
+    id: integer().primaryKey().generatedByDefaultAsIdentity(),
+    bot: text().notNull(),
+    chat_id: text().notNull(),
+    name: text().notNull(),
+    telegram_user_id: text(),
+  },
+  (table) => [
+    ledgerProfile('expense_people_profile_fkey', table),
+    uniqueIndex('expense_people_name_key').on(table.bot, table.chat_id, sql`lower(${table.name})`),
+    uniqueIndex('expense_people_user_key').on(table.bot, table.chat_id, table.telegram_user_id),
+  ],
+);
+
+export const expenses = pgTable(
+  'expenses',
+  {
+    id: integer().primaryKey().generatedByDefaultAsIdentity(),
+    bot: text().notNull(),
+    chat_id: text().notNull(),
+    description: text().notNull(),
+    currency: text().notNull(),
+    total_cents: bigint({ mode: 'number' }).notNull(),
+    payer_id: integer()
+      .notNull()
+      .references(() => expensePeople.id),
+    spent_on: text().notNull(),
+    receipt: boolean().notNull().default(false),
+    created_by: text(),
+    created: created(),
+    deleted_at: timestamp({ withTimezone: true }),
+  },
+  (table) => [
+    ledgerProfile('expenses_profile_fkey', table),
+    index('expenses_ledger').on(table.bot, table.chat_id, table.spent_on),
+    check('expenses_total_check', sql`${table.total_cents} > 0`),
+  ],
+);
+
+export const expenseShares = pgTable(
+  'expense_shares',
+  {
+    expense_id: integer()
+      .notNull()
+      .references(() => expenses.id, { onDelete: 'cascade' }),
+    person_id: integer()
+      .notNull()
+      .references(() => expensePeople.id),
+    cents: bigint({ mode: 'number' }).notNull(),
+  },
+  (table) => [
+    primaryKey({ name: 'expense_shares_pkey', columns: [table.expense_id, table.person_id] }),
+    check('expense_shares_cents_check', sql`${table.cents} >= 0`),
+  ],
+);
+
+export const expenseSettlements = pgTable(
+  'expense_settlements',
+  {
+    id: integer().primaryKey().generatedByDefaultAsIdentity(),
+    bot: text().notNull(),
+    chat_id: text().notNull(),
+    from_id: integer()
+      .notNull()
+      .references(() => expensePeople.id),
+    to_id: integer()
+      .notNull()
+      .references(() => expensePeople.id),
+    currency: text().notNull(),
+    cents: bigint({ mode: 'number' }).notNull(),
+    status: text().$type<'pending' | 'confirmed'>().notNull(),
+    proof: text().$type<'confirmation' | 'payment_image' | 'owner' | 'link'>(),
+    note: text().notNull().default(''),
+    created_by: text(),
+    confirmed_by: text(),
+    created: created(),
+    deleted_at: timestamp({ withTimezone: true }),
+  },
+  (table) => [
+    ledgerProfile('expense_settlements_profile_fkey', table),
+    index('expense_settlements_ledger').on(table.bot, table.chat_id),
+    check('expense_settlements_cents_check', sql`${table.cents} > 0`),
+    check('expense_settlements_status_check', sql`${table.status} in ('pending', 'confirmed')`),
+  ],
+);
+
+export const expenseLinks = pgTable(
+  'expense_links',
+  {
+    token_hash: text().primaryKey(),
+    bot: text().notNull(),
+    chat_id: text().notNull(),
+    created_by: text(),
+    created: created(),
+    expires_at: timestamp({ withTimezone: true }).notNull(),
+  },
+  (table) => [
+    ledgerProfile('expense_links_profile_fkey', table),
+    index('expense_links_ledger').on(table.bot, table.chat_id),
+  ],
+);

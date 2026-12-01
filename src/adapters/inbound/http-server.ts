@@ -22,6 +22,7 @@ import type { ZeroSettingsPort } from '../../application/zero-settings.js';
 import { createHmac } from 'node:crypto';
 import { weatherChangeSchema } from './weather-change-schema.js';
 import { PairingRateLimit } from './pairing-rate-limit.js';
+import type { ExpenseSheet } from './expense-sheet.js';
 
 export function equalSecret(value: unknown, expected: string) {
   if (typeof value !== 'string' || !expected) return false;
@@ -48,7 +49,13 @@ export function createHttpServer(
   config: Config,
   store: ConversationStore,
   icon?: Buffer,
-  management?: { access: Access; admin: Admin; auth?: AdminAuth; googleOAuth?: GoogleOAuthAdmin },
+  management?: {
+    access: Access;
+    admin: Admin;
+    auth?: AdminAuth;
+    googleOAuth?: GoogleOAuthAdmin;
+    expenseSheet?: ExpenseSheet;
+  },
   deployment?: DeploymentWebhookProxy,
   rules?: {
     receive(event: import('../../application/notification-rules.js').RuleEvent): Promise<boolean>;
@@ -161,6 +168,12 @@ export function createHttpServer(
         return send(200, await publicConnection.offer(input.url));
       }
       if (req.method === 'GET' && path === '/health') return send(200, { status: 'ok' });
+      // Shared expense links authorize themselves with their own token, not the admin session.
+      if (
+        management?.expenseSheet &&
+        (await management.expenseSheet.handle(req, res, path, () => body(req, 100_000), send))
+      )
+        return;
       if (
         path === '/v1/integrations/home-assistant/settings' ||
         path === '/v1/integrations/home-assistant/settings/users'

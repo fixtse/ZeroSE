@@ -93,6 +93,9 @@ import { registerNutritionTools } from './adapters/inbound/nutrition-tools.js';
 import { OpenFoodFacts } from './adapters/outbound/open-food-facts.js';
 import { HomeAssistantNutrition } from './adapters/outbound/home-assistant-nutrition.js';
 import { registerPersonalDataTools } from './adapters/inbound/personal-data-tools.js';
+import { registerExpenseTools } from './adapters/inbound/expense-tools.js';
+import { PostgresExpenses } from './adapters/outbound/postgres-expenses.js';
+import { Expenses } from './application/expenses.js';
 import { DeploymentWebhookProxy } from './adapters/inbound/deployment-webhook.js';
 import { createHttpServer } from './adapters/inbound/http-server.js';
 import { ZeroDiscovery } from './adapters/inbound/zero-discovery.js';
@@ -115,6 +118,8 @@ import { Admin } from './adapters/inbound/admin.js';
 import { GroupMembers } from './application/group-members.js';
 import { PostgresGroupMembers } from './adapters/outbound/postgres-group-members.js';
 import { GroupMembersAdmin } from './adapters/inbound/group-members-admin.js';
+import { ExpensesAdmin } from './adapters/inbound/expenses-admin.js';
+import { ExpenseSheet } from './adapters/inbound/expense-sheet.js';
 import { ProfileToolsAdmin } from './adapters/inbound/profile-tools-admin.js';
 import { ProfileMemoryAdmin } from './adapters/inbound/profile-memory-admin.js';
 import { ProfileMemories, memoryProfile } from './application/profile-memories.js';
@@ -324,6 +329,7 @@ const integrationAccess = new IntegrationAccess(integrationRepository, credentia
 
 const groupMembers = new PostgresGroupMembers(store.db);
 const groupMemberService = new GroupMembers(groupMembers);
+const expenses = new Expenses(new PostgresExpenses(store.db), groupMembers);
 const access: Access = new Access(
   accessRepository,
   store,
@@ -644,6 +650,15 @@ async function services(context: ToolContext, catalog = false) {
       tools,
       new HomeAssistantNutrition(new HomeAssistant(nutrition), profile.calorieTracker?.userId),
       new OpenFoodFacts(),
+    );
+  if (profile && (catalog || profile.capabilities.includes('expenses')))
+    registerExpenseTools(
+      tools,
+      expenses,
+      { bot: profile.bot, chatId: profile.chatId, kind: profile.kind },
+      scoped.timezone,
+      profile.replyLanguage,
+      connectionUrl,
     );
   registerMemoryTools(tools, memory, scoped.memory.mode);
   registerSearch(tools, scoped.braveApiKey, scoped.reader, scoped.imageSearch);
@@ -1000,6 +1015,7 @@ const codex = new AIAgent(
         return tools.definitions().map(({ name, description }) => ({ name, description }));
       }),
     )
+    .withExpenses(new ExpensesAdmin(accessRepository, expenses))
     .withLocationExposure(exposeLocationEntities)
     .withNotificationDestinationExposure(exposeNotificationDestinationEntities)
     .withHomeAssistantConnection(homeAssistantConnection)
@@ -1025,6 +1041,9 @@ const codex = new AIAgent(
       access,
       admin,
       auth: adminAuth,
+      expenseSheet: new ExpenseSheet(expenses, (bot, chatId) =>
+        accessRepository.profile(bot, chatId),
+      ),
       googleOAuth: new GoogleOAuthAdmin(
         new GoogleConnection(
           accessRepository,

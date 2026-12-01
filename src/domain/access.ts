@@ -18,6 +18,7 @@ export const capabilities = [
   'documents',
   'homeAssistant',
   'nutrition',
+  'expenses',
 ] as const;
 export type Capability = (typeof capabilities)[number];
 export interface ProfileNotifications {
@@ -121,6 +122,7 @@ export function telegramMentions(message: any): string[] {
 }
 export function toolCapability(name: string): Capability | undefined {
   if (name.startsWith('food_') || name === 'recipe_delete') return 'nutrition';
+  if (name.startsWith('expense')) return 'expenses';
   if (name.startsWith('ha_')) return 'homeAssistant';
   if (name.startsWith('calendar_')) return 'calendar';
   if (name.startsWith('task')) return 'tasks';

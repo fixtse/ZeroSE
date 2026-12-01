@@ -3895,3 +3895,21 @@ footer span + span {
     height: auto;
   }
 }
+
+.profile-expenses-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.profile-expenses-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+.profile-expenses-frame {
+  width: 100%;
+  height: min(80vh, 900px);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--background);
+}

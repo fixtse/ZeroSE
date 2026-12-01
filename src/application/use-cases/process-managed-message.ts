@@ -78,6 +78,10 @@ ${request}`,
         payload: { ...job.payload, message: { text: message.text || message.caption } },
       };
     }
+    const incoming = job.payload.kind === 'telegram' ? job.payload.message : undefined;
+    context.messageImage = !!(
+      incoming?.photo?.length || String(incoming?.document?.mime_type || '').startsWith('image/')
+    );
     const selected = await this.definitions?.resolve(
       scope.profile,
       address?.bot,

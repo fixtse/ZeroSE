@@ -11,6 +11,7 @@ import { secretHint } from '../../application/secret-hint.js';
 import type { LocationExposure } from '../../application/location-exposure.js';
 import type { IncomingMessage } from 'node:http';
 import type { GroupMembersAdmin } from './group-members-admin.js';
+import type { ExpensesAdmin } from './expenses-admin.js';
 import { z } from 'zod';
 import { validTimezone } from '../../domain/time.js';
 import { memoryModes } from '../../domain/memory.js';
@@ -208,6 +209,12 @@ export class Admin {
       capabilities: [...new Set([...profile.capabilities, 'nutrition' as const])],
     });
   }
+  private expensesAdmin?: ExpensesAdmin;
+  withExpenses(expenses: ExpensesAdmin) {
+    this.expensesAdmin = expenses;
+    return this;
+  }
+
   withProfileTools(tools: ProfileToolsAdmin) {
     this.profileTools = tools;
     return this;
@@ -276,6 +283,7 @@ export class Admin {
     if (!path.startsWith('/v1/admin/')) return false;
     if (await this.groupMembers?.handle(req, path, read, send)) return true;
     if (await this.profileTools?.handle(req, path, read, send)) return true;
+    if (await this.expensesAdmin?.handle(req, path, send)) return true;
 
     if (
       ['PUT', 'DELETE'].includes(req.method || '') &&

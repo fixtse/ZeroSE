@@ -21,6 +21,7 @@ import {
   Users,
   Workflow,
   Wrench,
+  Wallet,
 } from 'lucide-react';
 import { HomeAssistantIcon } from './home-assistant-icon';
 import { useUrlState } from '../hooks/use-url-state';
@@ -55,6 +56,7 @@ import { Field, SelectField, CheckField } from './settings-fields';
 import { AssistantAssignment } from './assistant-assignment';
 import { ProfileCatalogs } from './profile-catalogs';
 import { ProfileSpeech, defaultSpeech } from './profile-speech';
+import { ProfileExpenses } from './profile-expenses';
 const capabilities = {
   web: 'Búsqueda web y lectura de páginas',
   transcription: 'Transcripción y archivos multimedia',
@@ -62,6 +64,7 @@ const capabilities = {
   tasks: 'Tareas',
   documents: 'Google Docs / Drive',
   homeAssistant: 'Home Assistant',
+  expenses: 'Gastos compartidos',
 };
 const googleServices = {
   calendar: 'Google Calendar',
@@ -114,9 +117,11 @@ export function ProfileEditor({
   );
   const [provider, setProvider] = useUrlState('profileTab', 'profile');
   const membersAvailable = current?.kind === 'group' && current.hasHomeAssistant;
+  const expensesAvailable = !!current?.capabilities.includes('expenses');
   useEffect(() => {
     if (provider === 'members' && !membersAvailable) setProvider('profile');
-  }, [provider, membersAvailable, setProvider]);
+    if (provider === 'expenses' && !expensesAvailable) setProvider('profile');
+  }, [provider, membersAvailable, expensesAvailable, setProvider]);
   const enabledGoogleServices = Object.entries(googleServices).filter(([service]) =>
     service === 'tasks'
       ? current?.capabilities.includes('tasks') &&
@@ -506,6 +511,12 @@ export function ProfileEditor({
                       {t('Memoria')}
                     </TabsTrigger>
                   )}
+                  {expensesAvailable && (
+                    <TabsTrigger value="expenses">
+                      <Wallet aria-hidden="true" />
+                      {t('Cuentas')}
+                    </TabsTrigger>
+                  )}
                   {current && (
                     <TabsTrigger value="tools">
                       <Wrench aria-hidden="true" />
@@ -720,6 +731,15 @@ export function ProfileEditor({
                       key={current.bot + ':' + current.chatId}
                       profile={current}
                       active={provider === 'memory'}
+                    />
+                  </TabsContent>
+                )}
+                {current && expensesAvailable && (
+                  <TabsContent value="expenses" forceMount data-settings-provider="expenses">
+                    <ProfileExpenses
+                      key={current.bot + ':' + current.chatId}
+                      profile={current}
+                      active={provider === 'expenses'}
                     />
                   </TabsContent>
                 )}

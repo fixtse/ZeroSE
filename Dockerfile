@@ -34,7 +34,7 @@ RUN --mount=type=cache,id=assistant-pnpm,target=/pnpm/store \
     pnpm install --prod --frozen-lockfile --filter zerose --store-dir=/pnpm/store
 COPY --from=backend /app/dist ./dist
 COPY --from=frontend /app/web/out ./web/out
-COPY assets/icon.png ./assets/icon.png
+COPY assets/icon.png assets/expense-sheet.html ./assets/
 COPY drizzle ./drizzle
 USER node
 CMD ["node", "dist/src/main.js"]

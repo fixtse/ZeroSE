@@ -21,6 +21,7 @@ const groups: Record<string, string> = {
   tasks: 'Tareas',
   documents: 'Google Docs / Drive',
   homeAssistant: 'Home Assistant',
+  expenses: 'Gastos compartidos',
   nutrition: 'Calorías',
   general: 'General',
 };

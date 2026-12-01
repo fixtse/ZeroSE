@@ -23,6 +23,8 @@ export interface ToolContext {
   aiEffort?: import('./ai.js').AIEffort;
   userQuestion?: boolean;
   telegramUserId?: string;
+  /** The current Telegram message carries an image (e.g. a payment screenshot). */
+  messageImage?: boolean;
   source?: 'home_assistant_voice';
 }
 export interface MemoryRelation {
