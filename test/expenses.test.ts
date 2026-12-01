@@ -7,6 +7,8 @@ import { PostgresGroupMembers } from '../src/adapters/outbound/postgres-group-me
 import { Expenses, type Ledger } from '../src/application/expenses.js';
 import { balances, simplify, splitCents } from '../src/domain/expenses.js';
 import { toolCapability } from '../src/domain/access.js';
+import { Tools } from '../src/application/tool-registry.js';
+import { registerExpenseTools } from '../src/adapters/inbound/expense-tools.js';
 
 test('splits keep every cent and simplify settles each currency separately', () => {
   assert.deepEqual(
@@ -168,6 +170,37 @@ test('group ledger: shared entries, settlements need creditor confirmation or a 
       ).total,
       0,
     );
+    // Every chat report carries a working editor link; there is no separate link request.
+    const tools = new Tools({ audit: async () => {} } as any);
+    registerExpenseTools(
+      tools,
+      expenses,
+      ledger,
+      'Europe/Madrid',
+      'es',
+      () => 'https://zero.test/',
+    );
+    assert.equal(
+      tools.definitions().some((d) => d.name === 'expense_link'),
+      false,
+    );
+    const reported = (await tools.call(
+      'expense_report',
+      {},
+      {
+        session: 'telegram:-20',
+        jobId: 'j',
+        signal: AbortSignal.timeout(5000),
+        telegramUserId: '1',
+      },
+    )) as { editor_url: string };
+    const token = /^https:\/\/zero\.test\/cuentas\/#([A-Za-z0-9_-]{43})$/.exec(
+      reported.editor_url,
+    )?.[1];
+    assert.ok(token);
+    assert.deepEqual(await expenses.linkLedger(token), { bot: 'zero', chatId: '-20' });
+    await expenses.revokeLinks(ledger);
+
     // Shared editor links: only the hash is stored, edits keep the ledger consistent.
     const link = await expenses.createLink(ledger, sergio, 1);
     assert.deepEqual(await expenses.linkLedger(link.token), { bot: 'zero', chatId: '-20' });

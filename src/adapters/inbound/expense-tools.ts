@@ -11,7 +11,6 @@ const currency = z
   .string()
   .trim()
   .regex(/^[A-Za-z]{3}$/)
-  .transform((v) => v.toUpperCase())
   .describe('ISO code such as EUR, PEN, USD');
 const amount = z.number().finite().positive().max(10_000_000);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -61,36 +60,36 @@ export function registerExpenseTools(
   );
   tools.add(
     'expense_report',
-    'Preferred way to show the ledger status in chat ("cuentas", "¿cómo vamos?", "who owes what"): returns a ready-made monospace table of paid/share/net per person and currency, the payments to settle up, pending confirmations and the latest entries. Use detail true (or more recent entries) when the user asks for the breakdown or to clarify recent records; detail shows each entry\'s split. Send its text unchanged in a code block.',
+    'Preferred way to show the ledger status in chat ("cuentas", "¿cómo vamos?", "who owes what"): returns a ready-made monospace table of paid/share/net per person and currency, the payments to settle up, pending confirmations and the latest entries. Use detail true (or more recent entries) when the user asks for the breakdown or to clarify recent records; detail shows each entry\'s split. Send its text unchanged in a code block, followed by its editor_url link to the editable sheet. Also use it when someone asks for the expenses link.',
     z.object({
       currency: currency.optional(),
       detail: z.boolean().default(false),
       recent: z.number().int().min(0).max(30).default(5),
     }),
-    async (a, c) =>
-      expenses.report(ledger, actor(c), {
-        currency: a.currency,
+    async (a, c) => {
+      const report = await expenses.report(ledger, actor(c), {
+        currency: a.currency?.toUpperCase(),
         detail: a.detail,
         recent: a.recent,
         language,
-      }),
+      });
+      if (!baseUrl) return report;
+      // Every report carries a fresh editor link so people can open the full sheet directly.
+      const link = await expenses.createLink(ledger, actor(c), 30);
+      return {
+        ...report,
+        editor_url: baseUrl().replace(/\/+$/, '') + '/cuentas/#' + link.token,
+        editor_expires: link.expires,
+        instructions:
+          report.instructions +
+          ' After the code block always include editor_url as given, as a link to see and edit the full sheet (anyone with it can edit; it expires in 30 days).',
+      };
+    },
   );
   if (baseUrl) {
     tools.add(
-      'expense_link',
-      "Create a private link to a web page where anyone holding it can see the report and add, edit or delete expenses, people and payments of this chat's ledger without logging in (like a shared spreadsheet). Only when asked. Share the URL as given and mention it expires; expense_link_revoke disables all links.",
-      z.object({ days: z.number().int().min(1).max(365).default(30) }),
-      async (a, c) => {
-        const link = await expenses.createLink(ledger, actor(c), a.days);
-        return {
-          url: baseUrl().replace(/\/+$/, '') + '/cuentas/#' + link.token,
-          expires: link.expires,
-        };
-      },
-    );
-    tools.add(
       'expense_link_revoke',
-      'Disable every shared ledger link of this chat (e.g. a link was shared by mistake). Only when asked.',
+      "Disable every editor link of this chat's ledger shared so far (e.g. one was shared by mistake). Only when asked.",
       z.object({}),
       async () => expenses.revokeLinks(ledger),
     );
@@ -99,7 +98,11 @@ export function registerExpenseTools(
     'expense_balance',
     'Structured balances: net per person and currency, the fewest payments to settle up, what the speaker owes and is owed, and pending payments with IDs. For showing status to people prefer expense_report.',
     z.object({ currency: currency.optional(), result_offset: resultOffset }),
-    async (a, c) => jsonPage(await expenses.balance(ledger, actor(c), a.currency), a.result_offset),
+    async (a, c) =>
+      jsonPage(
+        await expenses.balance(ledger, actor(c), a.currency?.toUpperCase()),
+        a.result_offset,
+      ),
   );
   tools.add(
     'expense_list',

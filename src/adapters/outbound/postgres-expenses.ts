@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm';
 import type { Database } from './database.js';
 import {
   expenseLinks,
@@ -186,6 +186,7 @@ export class PostgresExpenses implements ExpensesRepository {
     });
   }
   async createLink(ledger: Ledger, tokenHash: string, expiresAt: Date, createdBy?: string) {
+    await this.db.delete(expenseLinks).where(lte(expenseLinks.expires_at, sql`now()`));
     await this.db.insert(expenseLinks).values({
       token_hash: tokenHash,
       bot: ledger.bot,
