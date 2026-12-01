@@ -65,6 +65,8 @@ export interface NutritionPort {
     signal?: AbortSignal,
   ): Promise<unknown>;
   deleteEntries(ids: string[], signal?: AbortSignal): Promise<unknown>;
+  /** Remove catalog foods/recipes/meals; diary entries keep their logged values. */
+  deleteFoods(ids: string[], signal?: AbortSignal): Promise<unknown>;
   updateEntry(change: FoodEntryUpdate, signal?: AbortSignal): Promise<unknown>;
   copyDay(
     copy: { from: string; to?: string; meals?: Meal[]; toMeal?: Meal },

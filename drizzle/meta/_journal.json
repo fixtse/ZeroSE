@@ -64,6 +64,13 @@
       "when": 1794795696871,
       "tag": "0008_profile_disabled_tools",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796112000000,
+      "tag": "0009_nutrition_capability",
+      "breakpoints": true
     }
   ]
 }

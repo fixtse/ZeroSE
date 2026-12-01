@@ -293,9 +293,14 @@ export function ProfileEditor({
               },
             }
           : {}),
-        capabilities: Object.keys(capabilities).filter(
+        capabilities: [...Object.keys(capabilities), 'nutrition'].filter(
           (id) =>
             data.has('cap-' + id) ||
+            // The Calorías section renders only once Calorie Tracker is confirmed; an
+            // unloaded section keeps the saved choice instead of revoking it.
+            (id === 'nutrition' &&
+              !data.has('nutritionLoaded') &&
+              !!current?.capabilities.includes('nutrition')) ||
             (id === 'homeAssistant' &&
               (data.get('saveHAConnection') === 'true' ||
                 (!current?.hasHomeAssistant && haConnections.length > 0))),
@@ -778,10 +783,9 @@ export function ProfileEditor({
                   forceMount
                   data-settings-provider="home-assistant"
                 >
-                  {current?.kind === 'user' &&
-                    current.hasHomeAssistant &&
-                    current.capabilities.includes('homeAssistant') &&
-                    !clearHAConnection && <CalorieUserPicker key={version} profile={current} />}
+                  {current?.kind === 'user' && current.hasHomeAssistant && !clearHAConnection && (
+                    <CalorieUserPicker key={version} profile={current} />
+                  )}
                   {
                     <section className="ha-connection-settings">
                       <h3>{t('Conexión de Home Assistant')}</h3>

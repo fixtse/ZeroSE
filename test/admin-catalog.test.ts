@@ -803,7 +803,7 @@ test('calorie tracker discovery and profile binding use the saved server and val
     kind: f.profile.kind,
     label: 'Test',
     enabled: true,
-    capabilities: ['homeAssistant'],
+    capabilities: ['nutrition'],
     calorieTrackerUserId: 'alice',
   };
   assert.equal((await request(admin, 'helper/123', 'PUT', input)).status, 200);
@@ -824,6 +824,18 @@ test('calorie tracker discovery and profile binding use the saved server and val
     200,
   );
   assert.equal(f.profile.calorieTracker, null);
+  // Food logging is its own capability: Home Assistant tools alone do not grant it.
+  assert.equal(
+    (
+      await request(admin, 'helper/123', 'PUT', {
+        ...input,
+        capabilities: ['homeAssistant'],
+        calorieTrackerUserId: 'alice',
+      })
+    ).status,
+    400,
+  );
+  // Discovery still uses the saved connection so the editor can offer the option.
   f.profile.capabilities = [];
-  assert.equal((await request(admin, 'helper/123/calorie-users')).status, 400);
+  assert.equal((await request(admin, 'helper/123/calorie-users')).status, 200);
 });

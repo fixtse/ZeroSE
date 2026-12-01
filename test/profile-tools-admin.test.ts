@@ -33,7 +33,7 @@ test('profile tools admin lists available tools and saves hidden ones', async ()
   assert.deepEqual(
     response[1].tools.map((t: any) => [t.name, t.capability, t.enabled]),
     [
-      ['food_log', 'homeAssistant', true],
+      ['food_log', 'nutrition', true],
       ['web_search', 'web', true],
     ],
   );

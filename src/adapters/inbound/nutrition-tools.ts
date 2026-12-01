@@ -45,7 +45,7 @@ export function registerNutritionTools(
     );
     tools.add(
       'food_barcode_lookup',
-      'Look up a user-supplied or label-image barcode in Open Food Facts only after checking saved foods with food_search. If product identity or label details are uncertain, ask the user for clarification first. Preserve leading zeros. Missing products must not be invented. Check units and per-100g nutrients before food_save; ask the user to confirm the product.',
+      'Whenever the user sends a barcode, as digits or visible in a photo, always call this first, even when the label is readable: it can return the exact product name, brand and nutrients that are not visible. Preserve leading zeros. Then food_search the returned name/brand to reuse a saved food; combine catalog data with the label, preferring the label for values it shows clearly. If the product is missing, try web_search with the barcode digits before asking the user; never invent a product. Check units and per-100g nutrients and confirm the product with the user if it is uncertain before food_save or food_log.',
       z.object({
         barcode: z
           .string()
@@ -58,7 +58,7 @@ export function registerNutritionTools(
   }
   tools.add(
     'food_search',
-    "Search the user's registered foods, recipes and saved meals (synced from MyFitnessPal plus saved foods) by name/brand words. Always search here first before external catalogs, web searches, estimates or creating a food. Try simpler name/brand terms and relevant pages before concluding it is absent. Reuse a clear saved match; if identity, brand, preparation, portion or multiple matches are uncertain, always ask the user to clarify before proceeding. Most used first; values are per listed serving. offset/limit; result_offset pages JSON fragments.",
+    "Search the user's registered foods, recipes and saved meals (synced from MyFitnessPal plus saved foods) by name/brand words. Always search here first before external catalogs, web searches, estimates or creating a food (for a barcode, run food_barcode_lookup first and then search its name/brand here). Try simpler name/brand terms and relevant pages before concluding it is absent. Reuse a clear saved match; if identity, brand, preparation, portion or multiple matches are uncertain, always ask the user to clarify before proceeding. Most used first; values are per listed serving. offset/limit; result_offset pages JSON fragments.",
     z.object({
       query: z.string().trim().max(200).default(''),
       kind,
@@ -138,7 +138,7 @@ export function registerNutritionTools(
   );
   tools.add(
     'food_log',
-    'Record food the user ate. meal: breakfast (desayuno), lunch (almuerzo), dinner (cena) or snack. First use food_search and reuse a matching saved food_id (or a clear food_recommend choice). If the match, preparation, meal or portion is uncertain, always ask for clarification before logging; never guess. For an exact amount the user states (30 g, 50 g, 2 oz, 150 ml, 0.5 kg) always pass quantity+unit, never servings; any weight or volume converts from the serving size. Use servings only for whole multiples of the listed serving ("two portions"). If a food has no weight (a unit error says so), check food_get for its serving sizes or ask. Only after saved-food search finds no match and the user clarifies any uncertainty, pass name and nutrients for the whole portion when needed; identify estimates and obtain the user’s agreement before logging them. Returns the entry and day totals. Do not repeat after an uncertain failure; check food_diary.',
+    'Record food the user ate. meal: breakfast (desayuno), lunch (almuerzo), dinner (cena) or snack. First use food_search and reuse a matching saved food_id (or a clear food_recommend choice). If the match, preparation, meal or portion is uncertain, always ask for clarification before logging; never guess. For an exact amount the user states (30 g, 50 g, 2 oz, 150 ml, 0.5 kg) always pass quantity+unit, never servings; any weight or volume converts from the serving size. Use servings only for whole multiples of the listed serving ("two portions"). If a food has no weight (a unit error says so), check food_get for its serving sizes or ask. Only after saved-food search finds no match and the user clarifies any uncertainty, pass name (and brand) and nutrients for the whole portion; identify estimates and obtain the user’s agreement before logging them. A new food logged this way must include the eaten amount (quantity+unit such as 62.9 g, or servings) and is automatically saved to the user’s food catalog (kind food, never recipes) per 100 g/ml (or per unit/serving) so later amounts scale exactly; for packaged foods prefer food_save with the label’s per-100 g values first and then log its food_id. Returns the entry and day totals. Do not repeat after an uncertain failure; check food_diary.',
     z
       .object({
         meal: z.enum(['breakfast', 'lunch', 'dinner', 'snack']),
@@ -147,25 +147,70 @@ export function registerNutritionTools(
         quantity: z.number().finite().positive().max(100_000).optional(),
         unit: z.string().trim().max(50).optional(),
         name: z.string().trim().min(1).max(200).optional(),
+        brand: z.string().trim().max(200).optional(),
         nutrients: nutrients.optional(),
         eaten_at: z.iso.datetime({ offset: true }).optional(),
       })
       .refine((a) => a.food_id || (a.name && a.nutrients), 'Provide food_id or name with nutrients')
-      .refine((a) => !(a.servings && a.quantity), 'Use servings or quantity, not both'),
-    async (a, c) =>
-      nutrition.log(
+      .refine((a) => !(a.servings && a.quantity), 'Use servings or quantity, not both')
+      .refine((a) => !a.quantity || a.unit, 'Give unit with quantity (e.g. quantity 62.9, unit g)')
+      .refine(
+        (a) => a.food_id || a.quantity || a.servings,
+        'A new food needs the eaten amount: quantity+unit (e.g. 62.9 g) or servings',
+      ),
+    async (a, c) => {
+      let foodId = a.food_id;
+      let saved: unknown;
+      if (!foodId && a.name && a.nutrients) {
+        // Keep new foods reusable and exact: weights and volumes are stored per 100 g/ml so any
+        // later amount scales correctly; other units store one unit; servings store one serving.
+        const unit = a.unit?.toLowerCase().replace(/\.$/, '');
+        const base =
+          unit && /^(g|gr|gram|grams|gramo|gramos|ml|millilit(er|re)s?|mililitros?)$/.test(unit)
+            ? 100
+            : 1;
+        const factor = a.quantity ? base / a.quantity : 1 / (a.servings || 1);
+        const per = (value: number | undefined) =>
+          value === undefined ? undefined : Math.round(value * factor * 100) / 100;
+        saved = await nutrition.save(
+          {
+            name: a.name,
+            brand: a.brand || '',
+            servingAmount: a.quantity ? base : 1,
+            servingUnit: a.quantity ? a.unit! : 'serving',
+            nutrients: {
+              ...a.nutrients,
+              calories: per(a.nutrients.calories)!,
+              protein: per(a.nutrients.protein),
+              carbohydrates: per(a.nutrients.carbohydrates),
+              fat: per(a.nutrients.fat),
+              fiber: per(a.nutrients.fiber),
+              sugar: per(a.nutrients.sugar),
+              sodium: per(a.nutrients.sodium),
+            },
+            kind: 'food',
+          },
+          c.signal,
+        );
+        const id = (saved as { food?: { id?: unknown } } | undefined)?.food?.id;
+        if (typeof id === 'string' && id) foodId = id;
+      }
+      const result = await nutrition.log(
         {
           meal: a.meal,
-          foodId: a.food_id,
+          foodId,
           servings: a.servings,
           quantity: a.quantity,
           unit: a.unit,
-          name: a.name,
-          nutrients: a.nutrients,
+          ...(foodId ? {} : { name: a.name, nutrients: a.nutrients }),
           eatenAt: a.eaten_at,
         },
         c.signal,
-      ),
+      );
+      return foodId && !a.food_id && result && typeof result === 'object'
+        ? { ...result, saved_food: (saved as { food?: unknown }).food }
+        : result;
+    },
   );
   tools.add(
     'food_diary',
@@ -210,6 +255,30 @@ export function registerNutritionTools(
     'Delete diary entries only when the user asks to remove or correct them. Read food_diary first and pass exact entry IDs.',
     z.object({ entry_ids: z.array(z.string().trim().min(1).max(40)).min(1).max(20) }),
     async (a, c) => nutrition.deleteEntries(a.entry_ids, c.signal),
+  );
+  // Deleting is split by catalog so a food request can never remove a recipe and vice versa.
+  const deleteFrom =
+    (kinds: string[], label: string) =>
+    async (a: { ids: string[] }, c: { signal: AbortSignal }) => {
+      for (const id of a.ids) {
+        const food = (await nutrition.food(id, c.signal)) as { kind?: string; error?: string };
+        if (food?.error) return { error: `${id}: ${food.error}` };
+        if (!kinds.includes(String(food?.kind)))
+          return { error: `${id} is not a ${label}; nothing was deleted` };
+      }
+      return nutrition.deleteFoods(a.ids, c.signal);
+    };
+  tools.add(
+    'food_delete',
+    "Delete saved single foods from the user's food catalog only when the user explicitly asks to remove them (duplicates, wrong data). Find exact IDs with food_search (kind food) and confirm which item(s) first. Recipes and meals use recipe_delete. Diary entries keep their logged values; deleted MyFitnessPal foods are not re-imported. Do not use to correct values: food_save updates a food.",
+    z.object({ ids: z.array(foodId).min(1).max(20) }),
+    deleteFrom(['food'], 'food'),
+  );
+  tools.add(
+    'recipe_delete',
+    "Delete saved recipes or saved meals from the user's recipe catalog only when the user explicitly asks. Find exact IDs with food_search (kind recipe or meal) and confirm which item(s) first. Single foods use food_delete. Diary entries keep their logged values.",
+    z.object({ ids: z.array(foodId).min(1).max(20) }),
+    deleteFrom(['recipe', 'meal'], 'recipe or meal'),
   );
   tools.add(
     'food_log_update',

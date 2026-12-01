@@ -27,7 +27,7 @@ import type {
   ChatCommandsControl,
   WebhookControl,
 } from '../../application/access.js';
-import { scopedConfig } from '../../application/access.js';
+import { nutritionConnection, scopedConfig } from '../../application/access.js';
 import type { SpeechPort } from '../../application/ports.js';
 import { ConfigSchema } from '../outbound/config-schema.js';
 import type {
@@ -202,6 +202,12 @@ function publicProfile(
 }
 export class Admin {
   private profileTools?: ProfileToolsAdmin;
+  private calorieConnection(profile: AccessProfile) {
+    return nutritionConnection(this.config, {
+      ...profile,
+      capabilities: [...new Set([...profile.capabilities, 'nutrition' as const])],
+    });
+  }
   withProfileTools(tools: ProfileToolsAdmin) {
     this.profileTools = tools;
     return this;
@@ -657,7 +663,17 @@ export class Admin {
         }
         return true;
       }
-      const scoped = scopedConfig(this.config, profile);
+      // Calorie Tracker discovery uses the saved connection even before nutrition is enabled,
+      // so the editor can offer the option only where the integration exists.
+      const calorie =
+        catalogMatch[3] === 'calorie-users' ? this.calorieConnection(profile) : undefined;
+      const scoped =
+        catalogMatch[3] === 'calorie-users'
+          ? {
+              ...this.config,
+              homeAssistant: calorie || { ...this.config.homeAssistant, url: '', token: '' },
+            }
+          : scopedConfig(this.config, profile);
       if (!this.catalogs || !scoped.homeAssistant.token) {
         send(400, { error: 'Activa Home Assistant y guarda su conexión para este chat.' });
         return true;
@@ -1054,19 +1070,18 @@ export class Admin {
         if (input.calorieTrackerUserId !== undefined) {
           if (!input.calorieTrackerUserId) profile.calorieTracker = null;
           else {
-            const scoped = scopedConfig(this.config, profile);
-            if (
-              profile.kind !== 'user' ||
-              !profile.capabilities.includes('homeAssistant') ||
-              !scoped.homeAssistant.token ||
-              !this.catalogs
-            ) {
+            const connection = nutritionConnection(this.config, profile);
+            if (!connection || !this.catalogs) {
               send(400, {
-                error: 'Configura Home Assistant para seleccionar un usuario de Calorie Tracker.',
+                error:
+                  'Activa Calorías y guarda la conexión de Home Assistant para seleccionar un usuario de Calorie Tracker.',
               });
               return true;
             }
-            const users = await this.catalogs(scoped).calorieUsers?.(
+            const users = await this.catalogs({
+              ...this.config,
+              homeAssistant: connection,
+            }).calorieUsers?.(
               { search: '', id: input.calorieTrackerUserId, offset: 0, limit: 1 },
               AbortSignal.timeout(10000),
             );
@@ -1080,7 +1095,7 @@ export class Admin {
             profile.calorieTracker = {
               userId: selected.id,
               userName: selected.name,
-              serverUrl: scoped.homeAssistant.url,
+              serverUrl: connection.url,
             };
           }
         }

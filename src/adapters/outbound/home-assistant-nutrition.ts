@@ -4,6 +4,8 @@ import type { HomeAssistant } from './home-assistant.js';
 import type { FoodEntryUpdate, NutritionPort } from '../../application/nutrition.js';
 
 const DOMAIN = 'calorie_tracker';
+const AVAILABILITY_TTL = 5 * 60_000;
+const availability = new Map<string, { value: boolean; expires: number }>();
 const defined = (value: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined && item !== ''));
 
@@ -13,6 +15,28 @@ export class HomeAssistantNutrition implements NutritionPort {
     private ha: Pick<HomeAssistant, 'serviceResponse' | 'callService'>,
     private userId?: string,
   ) {}
+  /** Whether this connection has the calorie_tracker integration set up (cached per connection). */
+  static async available(
+    ha: Pick<HomeAssistant, 'serviceCatalog'> & { cacheKey?: string },
+    signal?: AbortSignal,
+  ) {
+    const key = ha.cacheKey;
+    const cached = key ? availability.get(key) : undefined;
+    if (cached && cached.expires > Date.now()) return cached.value;
+    let value: boolean;
+    try {
+      const services = await ha.serviceCatalog(
+        { search: `${DOMAIN}.log_food`, offset: 0, limit: 5 },
+        signal || AbortSignal.timeout(10000),
+      );
+      value = services.items.some((item) => item.id === `${DOMAIN}.log_food`);
+    } catch {
+      // Keep the last known answer through a transient outage; otherwise hide the tools.
+      return cached?.value ?? false;
+    }
+    if (key) availability.set(key, { value, expires: Date.now() + AVAILABILITY_TTL });
+    return value;
+  }
   static async users(
     ha: Pick<HomeAssistant, 'serviceCatalog' | 'serviceResponse'>,
     query: AdminCatalogQuery,
@@ -126,6 +150,9 @@ export class HomeAssistantNutrition implements NutritionPort {
   }
   deleteEntries(ids: string[], signal?: AbortSignal) {
     return this.read('delete_entries', { entry_ids: ids }, signal);
+  }
+  deleteFoods(ids: string[], signal?: AbortSignal) {
+    return this.read('delete_foods', { food_ids: ids }, signal);
   }
   updateEntry(change: FoodEntryUpdate, signal?: AbortSignal) {
     return this.read(

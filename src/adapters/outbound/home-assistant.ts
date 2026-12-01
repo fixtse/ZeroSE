@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { homeAssistantCommand } from './home-assistant-socket.js';
 import { personDistance } from '../../domain/location-distance.js';
 import { HomeAssistantExposure } from './home-assistant-exposure.js';
@@ -14,6 +15,12 @@ export class HomeAssistant {
     private command = homeAssistantCommand,
   ) {
     this.exposure = new HomeAssistantExposure(config, command);
+  }
+  /** Stable, non-secret identity of this connection for in-process caches. */
+  get cacheKey() {
+    return createHash('sha256')
+      .update(JSON.stringify([this.config.url.replace(/\/$/, ''), this.config.token]))
+      .digest('hex');
   }
   async assertExposed(entities: string[], signal?: AbortSignal, control = false) {
     await this.exposure.assert(entities, signal, control);

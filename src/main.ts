@@ -109,7 +109,7 @@ import { TelegramWebhook } from './adapters/outbound/telegram-webhook.js';
 import { TelegramCommands } from './adapters/outbound/telegram-commands.js';
 import { TelegramBots } from './adapters/inbound/telegram-bots.js';
 import { PostgresAccess } from './adapters/outbound/postgres-access.js';
-import { Access, scopedConfig } from './application/access.js';
+import { Access, nutritionConnection, scopedConfig } from './application/access.js';
 import { AdminAuth } from './adapters/inbound/admin-auth.js';
 import { Admin } from './adapters/inbound/admin.js';
 import { GroupMembers } from './application/group-members.js';
@@ -506,6 +506,7 @@ async function services(context: ToolContext, catalog = false) {
   const ha = new HomeAssistant(scoped.homeAssistant);
   const memory = new Memory(scoped.memory, memoryRepository, configuredEmbeddings, memoryReranker);
   const settings = await zeroSettings.read();
+  const nutrition = profile ? nutritionConnection(config, profile) : undefined;
   const permitted = (name: string) => {
     if (!modelAllowsApplicationTool(context.aiModel, name)) return false;
     if (
@@ -536,18 +537,19 @@ async function services(context: ToolContext, catalog = false) {
       if (!address) return true;
       const current = await access.forSession(context.session);
       const capability = toolCapability(name);
-      if (name.startsWith('food_')) {
+      if (toolCapability(name) === 'nutrition') {
         if (
           !current ||
           current.kind !== 'user' ||
           JSON.stringify(current.calorieTracker) !== JSON.stringify(profile?.calorieTracker)
         )
           return false;
-        const currentHA = scopedConfig(config, current).homeAssistant;
+        const currentHA = nutritionConnection(config, current);
         if (
-          !currentHA.token ||
-          currentHA.token !== scoped.homeAssistant.token ||
-          currentHA.url !== scoped.homeAssistant.url
+          !currentHA ||
+          !nutrition ||
+          currentHA.token !== nutrition.token ||
+          currentHA.url !== nutrition.url
         )
           return false;
       }
@@ -629,15 +631,18 @@ async function services(context: ToolContext, catalog = false) {
   );
   if (profile?.owner) registerHomeAssistantControl(tools, ha, zeroSettings);
   // The selected tracker user is server-owned profile state, never a model argument.
+  // Food tools exist only when the profile enables nutrition and its Home Assistant
+  // connection actually has the calorie_tracker integration set up.
   if (
-    profile?.kind === 'user' &&
-    scoped.homeAssistant.token &&
-    (profile.calorieTracker?.serverUrl === scoped.homeAssistant.url ||
-      (profile.owner && profile.calorieTracker === undefined))
+    nutrition &&
+    profile &&
+    (profile.calorieTracker?.serverUrl === nutrition.url ||
+      (profile.owner && profile.calorieTracker === undefined)) &&
+    (await HomeAssistantNutrition.available(new HomeAssistant(nutrition), context.signal))
   )
     registerNutritionTools(
       tools,
-      new HomeAssistantNutrition(ha, profile.calorieTracker?.userId),
+      new HomeAssistantNutrition(new HomeAssistant(nutrition), profile.calorieTracker?.userId),
       new OpenFoodFacts(),
     );
   registerMemoryTools(tools, memory, scoped.memory.mode);

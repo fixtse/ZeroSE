@@ -21,6 +21,8 @@ export const english: Record<string, string> = {
   'Buscar usuarios…': 'Search users\u2026',
   'Sin usuario asignado': 'No user assigned',
   'Usuario de Calorie Tracker': 'Calorie Tracker user',
+  Calorías: 'Calories',
+  'Registro de comidas y calorías': 'Food and calorie logging',
   'Abrir repositorio': 'Open repository',
   'Aprueba la conexión y elige el perfil.': 'Approve the connection and choose the profile.',
   Atrás: 'Back',

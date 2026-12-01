@@ -29,8 +29,21 @@ test('nutrition tools call the Home Assistant calorie_tracker services', async (
     'calorie_tracker.log_food',
     { meal: 'dinner', food_id: 'mfp:1', quantity: 250, unit: 'g' },
   ]);
-  await call('food_log', { meal: 'snack', name: 'Coffee', nutrients: { calories: 60 } });
-  assert.deepEqual(calls.at(-1)?.[1], { meal: 'snack', name: 'Coffee', calories: 60 });
+  await assert.rejects(
+    call('food_log', { meal: 'snack', name: 'Coffee', nutrients: { calories: 60 } }),
+  );
+  await call('food_log', {
+    meal: 'snack',
+    name: 'Coffee',
+    servings: 1,
+    nutrients: { calories: 60 },
+  });
+  assert.deepEqual(calls.at(-2), [
+    'calorie_tracker.save_food',
+    { name: 'Coffee', serving_amount: 1, serving_unit: 'serving', calories: 60, kind: 'food' },
+  ]);
+  // Without a saved food ID in the response, the entry is still logged by name.
+  assert.deepEqual(calls.at(-1)?.[1], { meal: 'snack', servings: 1, name: 'Coffee', calories: 60 });
   await call('food_save', {
     name: 'Soup',
     kind: 'recipe',
@@ -91,8 +104,9 @@ test('nutrition tools call the Home Assistant calorie_tracker services', async (
     'calorie_tracker.copy_day',
     { from: '2026-11-13', meals: ['dinner'] },
   ]);
-  assert.equal(toolCapability('food_log'), 'homeAssistant');
-  assert.equal(toolCapability('food_copy_day'), 'homeAssistant');
+  assert.equal(toolCapability('food_log'), 'nutrition');
+  assert.equal(toolCapability('food_copy_day'), 'nutrition');
+  assert.equal(toolCapability('recipe_delete'), 'nutrition');
 });
 
 test('every nutrition operation uses the profile-bound user, including direct service paths', async () => {
@@ -158,4 +172,81 @@ test('tracker user discovery is bounded and skips absent services', async () => 
     items: [{ id: 'alice', name: 'Alice' }],
     total: 26,
   });
+});
+
+test('logging a new food stores it in the food catalog and logs the saved food', async () => {
+  const calls: [string, Record<string, unknown>][] = [];
+  const ha = {
+    async serviceResponse(service: string, data: Record<string, unknown>) {
+      calls.push([service, data]);
+      if (service === 'calorie_tracker.save_food')
+        return { food: { id: 'custom:pavo', kind: 'food', name: 'Pavo' } };
+      return { entry: { id: 'e1' } };
+    },
+    async callService() {},
+  };
+  const tools = new Tools({ audit: async () => {} } as any);
+  registerNutritionTools(tools, new HomeAssistantNutrition(ha as any));
+  const ctx = { session: 's', jobId: 'j', signal: new AbortController().signal };
+  const result = await tools.call(
+    'food_log',
+    {
+      meal: 'breakfast',
+      name: 'Pavo',
+      brand: 'Hacendado',
+      quantity: 62.9,
+      unit: 'g',
+      nutrients: { calories: 56, protein: 12.9 },
+    },
+    ctx,
+  );
+  assert.deepEqual(calls, [
+    [
+      'calorie_tracker.save_food',
+      {
+        name: 'Pavo',
+        brand: 'Hacendado',
+        serving_amount: 100,
+        serving_unit: 'g',
+        calories: 89.03,
+        protein: 20.51,
+        kind: 'food',
+      },
+    ],
+    [
+      'calorie_tracker.log_food',
+      { meal: 'breakfast', food_id: 'custom:pavo', quantity: 62.9, unit: 'g' },
+    ],
+  ]);
+  assert.equal((result as any).saved_food.id, 'custom:pavo');
+});
+
+test('food_delete and recipe_delete only remove items from their own catalog', async () => {
+  const calls: [string, Record<string, unknown>][] = [];
+  const kinds: Record<string, string> = { 'manual:pavo-g': 'food', 'mfp-recipe:1': 'recipe' };
+  const ha = {
+    async serviceResponse(service: string, data: Record<string, unknown>) {
+      calls.push([service, data]);
+      if (service === 'calorie_tracker.get_food')
+        return { id: data.food_id, kind: kinds[String(data.food_id)] };
+      return { deleted: 1 };
+    },
+    async callService() {},
+  };
+  const tools = new Tools({ audit: async () => {} } as any);
+  registerNutritionTools(tools, new HomeAssistantNutrition(ha as any));
+  const ctx = { session: 's', jobId: 'j', signal: new AbortController().signal };
+  assert.match(
+    String(((await tools.call('food_delete', { ids: ['mfp-recipe:1'] }, ctx)) as any).error),
+    /not a food/,
+  );
+  assert.match(
+    String(((await tools.call('recipe_delete', { ids: ['manual:pavo-g'] }, ctx)) as any).error),
+    /not a recipe/,
+  );
+  assert.ok(!calls.some(([service]) => service === 'calorie_tracker.delete_foods'));
+  await tools.call('food_delete', { ids: ['manual:pavo-g'] }, ctx);
+  assert.deepEqual(calls.at(-1), ['calorie_tracker.delete_foods', { food_ids: ['manual:pavo-g'] }]);
+  await tools.call('recipe_delete', { ids: ['mfp-recipe:1'] }, ctx);
+  assert.deepEqual(calls.at(-1), ['calorie_tracker.delete_foods', { food_ids: ['mfp-recipe:1'] }]);
 });

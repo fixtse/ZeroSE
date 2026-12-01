@@ -146,6 +146,14 @@ export class Access {
   }
 }
 
+/** The Home Assistant connection that hosts the profile's calorie_tracker data. Nutrition is its
+ * own capability: it uses the profile's saved connection without granting Home Assistant tools. */
+export function nutritionConnection(base: Config, profile: AccessProfile) {
+  if (profile.kind !== 'user' || !profile.capabilities.includes('nutrition')) return undefined;
+  const connection = profile.homeAssistant || (profile.owner ? base.homeAssistant : undefined);
+  return connection?.url && connection.token ? structuredClone(connection) : undefined;
+}
+
 export function scopedConfig(base: Config, profile: AccessProfile): Config {
   // Credentials are copied only for the seeded owner, never inherited by a new profile.
   const blankGoogle: Config['google'] = {
