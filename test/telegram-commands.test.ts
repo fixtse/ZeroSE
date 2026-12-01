@@ -54,10 +54,30 @@ test('Telegram commands are scoped to each bot and chat, filtered by permissions
         calls.at(-1)!.body.commands.map((c: any) => c.command),
         ['nuevo', 'clean'],
       );
+      await commands.configure({ ...p, capabilities: ['expenses'] });
+      assert.deepEqual(
+        calls.at(-1)!.body.commands.map((c: any) => c.command),
+        ['nuevo', 'cuentas'],
+      );
       await commands.configure({ ...p, enabled: false });
       assert.deepEqual(calls.at(-1)!.body.commands, []);
     }
   }
+  // /clean only appears when the chat actually has a task list.
+  const noList = new TelegramCommands(
+    async (bot) => ({
+      async call(method, body) {
+        calls.push({ bot, method, body });
+        return true;
+      },
+    }),
+    () => false,
+  );
+  await noList.configure({ ...profile('10'), capabilities: ['tasks', 'expenses'] });
+  assert.deepEqual(
+    calls.at(-1)!.body.commands.map((c: any) => c.command),
+    ['nuevo', 'cuentas'],
+  );
   failure = true;
   const before: number = calls.length;
   await assert.rejects(commands.configure(profile('10')), /Uncertain remote failure/);

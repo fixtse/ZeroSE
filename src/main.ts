@@ -112,7 +112,12 @@ import { TelegramWebhook } from './adapters/outbound/telegram-webhook.js';
 import { TelegramCommands } from './adapters/outbound/telegram-commands.js';
 import { TelegramBots } from './adapters/inbound/telegram-bots.js';
 import { PostgresAccess } from './adapters/outbound/postgres-access.js';
-import { Access, nutritionConnection, scopedConfig } from './application/access.js';
+import {
+  Access,
+  hasTaskList,
+  nutritionConnection,
+  scopedConfig,
+} from './application/access.js';
 import { AdminAuth } from './adapters/inbound/admin-auth.js';
 import { Admin } from './adapters/inbound/admin.js';
 import { GroupMembers } from './application/group-members.js';
@@ -887,7 +892,10 @@ const codex = new AIAgent(
           'Assistant',
         ),
     ),
-    new TelegramCommands((bot) => bots.get(bot)),
+    new TelegramCommands(
+      (bot) => bots.get(bot),
+      (profile) => hasTaskList(config, profile),
+    ),
     (scoped) => new HomeAssistantSpeech(scoped.homeAssistant, scoped.media.maxBytes),
     async (scoped, text, signal) => {
       const media = new Media(scoped),

@@ -154,6 +154,15 @@ export function nutritionConnection(base: Config, profile: AccessProfile) {
   return connection?.url && connection.token ? structuredClone(connection) : undefined;
 }
 
+/** Whether the chat can use tasks and has a task list to act on (Google account or HA to-do). */
+export function hasTaskList(base: Config, profile: AccessProfile) {
+  if (!profile.capabilities.includes('tasks')) return false;
+  const scoped = scopedConfig(base, profile);
+  if (scoped.homeAssistant.taskProvider === 'home_assistant')
+    return !!(scoped.homeAssistant.taskListEntity && scoped.homeAssistant.token);
+  return !!(scoped.google.credentials?.tasks?.refreshToken || scoped.google.refreshToken);
+}
+
 export function scopedConfig(base: Config, profile: AccessProfile): Config {
   // Credentials are copied only for the seeded owner, never inherited by a new profile.
   const blankGoogle: Config['google'] = {

@@ -7,7 +7,12 @@ interface TelegramApi {
 
 /** Publish only implemented slash commands, scoped to the approved chat. */
 export class TelegramCommands implements ChatCommandsControl {
-  constructor(private telegram: (bot: BotId) => Promise<TelegramApi>) {}
+  constructor(
+    private telegram: (bot: BotId) => Promise<TelegramApi>,
+    /** Whether the chat has a task list to clear; defaults to having the tasks permission. */
+    private hasTaskList: (profile: AccessProfile) => boolean = (profile) =>
+      profile.capabilities.includes('tasks'),
+  ) {}
 
   async configure(profile: AccessProfile) {
     const commands = profile.enabled
@@ -16,7 +21,10 @@ export class TelegramCommands implements ChatCommandsControl {
           ...(profile.alternateModels?.length
             ? [{ command: 'model', description: 'Elegir el modelo de este perfil' }]
             : []),
-          ...(profile.capabilities.includes('tasks')
+          ...(profile.capabilities.includes('expenses')
+            ? [{ command: 'cuentas', description: 'Ver las cuentas y el enlace para editarlas' }]
+            : []),
+          ...(this.hasTaskList(profile)
             ? [{ command: 'clean', description: 'Vaciar la lista de tareas configurada' }]
             : []),
         ]
