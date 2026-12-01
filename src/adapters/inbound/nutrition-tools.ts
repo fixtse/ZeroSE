@@ -4,6 +4,69 @@ import { jsonPage } from '../../application/context-budget.js';
 import type { NutritionPort } from '../../application/nutrition.js';
 
 import type { FoodCatalog } from '../../application/food-catalog.js';
+import {
+  scaleNutrients,
+  servingFactor,
+  sumNutrients,
+  type NutrientValues,
+  type ServingOption,
+} from '../../domain/nutrition-math.js';
+
+const basis = z
+  .object({
+    amount: z.number().finite().positive().max(100_000),
+    unit: z.string().trim().min(1).max(50),
+  })
+  .describe('The amount the given nutrients refer to, e.g. 100 g from a label');
+const ingredientFood = z
+  .object({
+    food_id: foodIdSchema(),
+    servings: z.number().finite().positive().max(1000).optional(),
+    quantity: z.number().finite().positive().max(100_000).optional(),
+    unit: z.string().trim().max(50).optional(),
+  })
+  .refine((a) => !(a.servings && a.quantity), 'Use servings or quantity, not both')
+  .refine((a) => !a.quantity || a.unit, 'Give unit with quantity');
+function foodIdSchema() {
+  return z.string().trim().min(1).max(80);
+}
+
+/** Per-serving nutrients of a recipe computed from saved catalog foods and their amounts. */
+async function recipeFromFoods(
+  nutrition: NutritionPort,
+  parts: z.infer<typeof ingredientFood>[],
+  servings: number,
+  signal: AbortSignal,
+) {
+  const totals: NutrientValues[] = [];
+  const lines: string[] = [];
+  for (const part of parts) {
+    const food = (await nutrition.food(part.food_id, signal)) as {
+      error?: string;
+      name?: string;
+      serving?: string;
+      servings?: ServingOption[];
+      nutrients_per_serving?: NutrientValues;
+    };
+    if (!food || food.error || !food.nutrients_per_serving)
+      throw new Error(`${part.food_id}: ${food?.error || 'food not found'}`);
+    const base = /^(\d+(?:\.\d+)?)\s*(.*)$/.exec(String(food.serving || '').trim());
+    const options: ServingOption[] = [
+      ...(base ? [{ amount: Number(base[1]), unit: base[2] || 'serving', multiplier: 1 }] : []),
+      ...(food.servings || []),
+    ];
+    const factor = servingFactor(options, part);
+    totals.push(scaleNutrients(food.nutrients_per_serving, factor));
+    lines.push(
+      (part.quantity
+        ? `${part.quantity} ${part.unit}`
+        : `${part.servings ?? 1} × ${food.serving || 'serving'}`) +
+        ' ' +
+        (food.name || part.food_id),
+    );
+  }
+  return { nutrients: scaleNutrients(sumNutrients(totals), 1 / servings), lines };
+}
 
 const foodId = z.string().trim().min(1).max(80);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -138,7 +201,7 @@ export function registerNutritionTools(
   );
   tools.add(
     'food_log',
-    'Record food the user ate. meal: breakfast (desayuno), lunch (almuerzo), dinner (cena) or snack. First use food_search and reuse a matching saved food_id (or a clear food_recommend choice). If the match, preparation, meal or portion is uncertain, always ask for clarification before logging; never guess. For an exact amount the user states (30 g, 50 g, 2 oz, 150 ml, 0.5 kg) always pass quantity+unit, never servings; any weight or volume converts from the serving size. Use servings only for whole multiples of the listed serving ("two portions"). If a food has no weight (a unit error says so), check food_get for its serving sizes or ask. Only after saved-food search finds no match and the user clarifies any uncertainty, pass name (and brand) and nutrients for the whole portion; identify estimates and obtain the user’s agreement before logging them. A new food logged this way must include the eaten amount (quantity+unit such as 62.9 g, or servings) and is automatically saved to the user’s food catalog (kind food, never recipes) per 100 g/ml (or per unit/serving) so later amounts scale exactly; for packaged foods prefer food_save with the label’s per-100 g values first and then log its food_id. Returns the entry and day totals. Do not repeat after an uncertain failure; check food_diary.',
+    'Record food the user ate. meal: breakfast (desayuno), lunch (almuerzo), dinner (cena) or snack. First use food_search and reuse a matching saved food_id (or a clear food_recommend choice). If the match, preparation, meal or portion is uncertain, always ask for clarification before logging; never guess. For an exact amount the user states (30 g, 50 g, 2 oz, 150 ml, 0.5 kg) always pass quantity+unit, never servings; any weight or volume converts from the serving size. Use servings only for whole multiples of the listed serving ("two portions"). If a food has no weight (a unit error says so), check food_get for its serving sizes or ask. Only after saved-food search finds no match and the user clarifies any uncertainty, pass name (and brand) and nutrients. When the values come from a label or reference per some amount (per 100 g, per 250 ml, per unit), copy them unchanged and set nutrients_per to that amount; code scales them to the eaten amount, so never multiply values yourself. Without nutrients_per, nutrients mean the whole portion. Identify estimates and obtain the user’s agreement before logging them. A new food logged this way must include the eaten amount (quantity+unit such as 62.9 g, or servings) and is automatically saved to the user’s food catalog (kind food, never recipes) per 100 g/ml (or per unit/serving) so later amounts scale exactly; for packaged foods prefer food_save with the label’s per-100 g values first and then log its food_id. Returns the entry and day totals. Do not repeat after an uncertain failure; check food_diary.',
     z
       .object({
         meal: z.enum(['breakfast', 'lunch', 'dinner', 'snack']),
@@ -149,9 +212,11 @@ export function registerNutritionTools(
         name: z.string().trim().min(1).max(200).optional(),
         brand: z.string().trim().max(200).optional(),
         nutrients: nutrients.optional(),
+        nutrients_per: basis.optional(),
         eaten_at: z.iso.datetime({ offset: true }).optional(),
       })
       .refine((a) => a.food_id || (a.name && a.nutrients), 'Provide food_id or name with nutrients')
+      .refine((a) => !a.nutrients_per || !a.food_id, 'nutrients_per is only for new foods')
       .refine((a) => !(a.servings && a.quantity), 'Use servings or quantity, not both')
       .refine((a) => !a.quantity || a.unit, 'Give unit with quantity (e.g. quantity 62.9, unit g)')
       .refine(
@@ -161,7 +226,27 @@ export function registerNutritionTools(
     async (a, c) => {
       let foodId = a.food_id;
       let saved: unknown;
-      if (!foodId && a.name && a.nutrients) {
+      let portion = a.nutrients;
+      if (!foodId && a.name && a.nutrients && a.nutrients_per) {
+        // Label values are saved as given for their basis; the tracker scales the eaten amount.
+        const per = a.nutrients_per;
+        // Fallback for logging by name if the tracker does not return the saved food's ID.
+        const factor = servingFactor([{ amount: per.amount, unit: per.unit, multiplier: 1 }], a);
+        portion = { ...a.nutrients, ...scaleNutrients(a.nutrients, factor) } as typeof a.nutrients;
+        saved = await nutrition.save(
+          {
+            name: a.name,
+            brand: a.brand || '',
+            servingAmount: per.amount,
+            servingUnit: per.unit,
+            nutrients: a.nutrients,
+            kind: 'food',
+          },
+          c.signal,
+        );
+        const id = (saved as { food?: { id?: unknown } } | undefined)?.food?.id;
+        if (typeof id === 'string' && id) foodId = id;
+      } else if (!foodId && a.name && a.nutrients) {
         // Keep new foods reusable and exact: weights and volumes are stored per 100 g/ml so any
         // later amount scales correctly; other units store one unit; servings store one serving.
         const unit = a.unit?.toLowerCase().replace(/\.$/, '');
@@ -202,7 +287,7 @@ export function registerNutritionTools(
           servings: a.servings,
           quantity: a.quantity,
           unit: a.unit,
-          ...(foodId ? {} : { name: a.name, nutrients: a.nutrients }),
+          ...(foodId ? {} : { name: a.name, nutrients: portion }),
           eatenAt: a.eaten_at,
         },
         c.signal,
@@ -222,33 +307,46 @@ export function registerNutritionTools(
   );
   tools.add(
     'food_save',
-    'Save or update a custom food when requested. First search saved foods with food_search to reuse a match and avoid duplicates. Always ask for clarification if identity, ingredients, portions or nutrition are uncertain before saving or updating. Nutrients are per serving_amount serving_unit; same name, brand, kind and unit updates it. For recipes set kind recipe and include ingredient quantities, ordered instructions and recipe_servings (total yield). Nutrients describe ONE listed serving, not the whole batch; label estimates honestly. Retrieve later with food_search/food_get and log with food_log. After uncertain failure search before retrying.',
-    z.object({
-      name: z.string().trim().min(1).max(200),
-      brand: z.string().trim().max(200).default(''),
-      serving_amount: z.number().finite().positive().max(100_000).default(1),
-      serving_unit: z.string().trim().min(1).max(50).default('serving'),
-      nutrients,
-      kind,
-      ingredients: z.array(z.string().trim().min(1).max(500)).max(100).optional(),
-      instructions: z.array(z.string().trim().min(1).max(2000)).max(100).optional(),
-      recipe_servings: z.number().finite().positive().max(100_000).optional(),
-    }),
-    async (a, c) =>
-      nutrition.save(
+    'Save or update a custom food when requested. First search saved foods with food_search to reuse a match and avoid duplicates. Always ask for clarification if identity, ingredients, portions or nutrition are uncertain before saving or updating. Nutrients are per serving_amount serving_unit; same name, brand, kind and unit updates it. For recipes set kind recipe, ordered instructions and recipe_servings (total yield). When the ingredients are saved foods (find them with food_search), pass ingredient_foods with each food_id and amount and omit nutrients: code adds them up and divides by recipe_servings, so never sum or divide nutrients yourself. Otherwise give ingredient text and nutrients for ONE serving, not the whole batch; label estimates honestly. Retrieve later with food_search/food_get and log with food_log. After uncertain failure search before retrying.',
+    z
+      .object({
+        name: z.string().trim().min(1).max(200),
+        brand: z.string().trim().max(200).default(''),
+        serving_amount: z.number().finite().positive().max(100_000).default(1),
+        serving_unit: z.string().trim().min(1).max(50).default('serving'),
+        nutrients: nutrients.optional(),
+        kind,
+        ingredients: z.array(z.string().trim().min(1).max(500)).max(100).optional(),
+        ingredient_foods: z.array(ingredientFood).min(1).max(100).optional(),
+        instructions: z.array(z.string().trim().min(1).max(2000)).max(100).optional(),
+        recipe_servings: z.number().finite().positive().max(100_000).optional(),
+      })
+      .refine((a) => !!a.nutrients !== !!a.ingredient_foods, 'Give nutrients or ingredient_foods')
+      .refine(
+        (a) => !a.ingredient_foods || (a.kind === 'recipe' && a.recipe_servings),
+        'ingredient_foods needs kind recipe and recipe_servings',
+      ),
+    async (a, c) => {
+      const computed = a.ingredient_foods
+        ? await recipeFromFoods(nutrition, a.ingredient_foods, a.recipe_servings!, c.signal)
+        : undefined;
+      const values = computed?.nutrients || a.nutrients!;
+      if (values.calories === undefined) throw new Error('No calories found for these ingredients');
+      return nutrition.save(
         {
           name: a.name,
           brand: a.brand,
-          servingAmount: a.serving_amount,
-          servingUnit: a.serving_unit,
-          nutrients: a.nutrients,
+          servingAmount: computed ? 1 : a.serving_amount,
+          servingUnit: computed ? 'serving' : a.serving_unit,
+          nutrients: { ...values, calories: values.calories },
           kind: a.kind,
-          ingredients: a.ingredients,
+          ingredients: a.ingredients || computed?.lines,
           instructions: a.instructions,
           recipeServings: a.recipe_servings,
         },
         c.signal,
-      ),
+      );
+    },
   );
   tools.add(
     'food_log_delete',

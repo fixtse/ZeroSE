@@ -250,3 +250,96 @@ test('food_delete and recipe_delete only remove items from their own catalog', a
   await tools.call('recipe_delete', { ids: ['mfp-recipe:1'] }, ctx);
   assert.deepEqual(calls.at(-1), ['calorie_tracker.delete_foods', { food_ids: ['mfp-recipe:1'] }]);
 });
+
+test('label values and recipes are scaled by code, not by the model', async () => {
+  const calls: [string, Record<string, unknown>][] = [];
+  const foods: Record<string, unknown> = {
+    rice: {
+      id: 'rice',
+      name: 'Arroz',
+      serving: '100 g',
+      servings: [{ amount: 1, unit: 'cup', multiplier: 1.85 }],
+      nutrients_per_serving: { calories: 130, protein: 2.7, carbohydrates: 28 },
+    },
+    egg: {
+      id: 'egg',
+      name: 'Huevo',
+      serving: '1 unit',
+      servings: [],
+      nutrients_per_serving: { calories: 72, protein: 6.3, fat: 4.8 },
+    },
+  };
+  const ha = {
+    async serviceResponse(service: string, data: Record<string, unknown>) {
+      calls.push([service, data]);
+      if (service.endsWith('get_food')) return foods[String(data.food_id)] ?? { error: 'missing' };
+      if (service.endsWith('save_food')) return { food: { id: 'new-food' } };
+      return { ok: service };
+    },
+    async callService() {},
+  };
+  const tools = new Tools({ audit: async () => {} } as any);
+  registerNutritionTools(tools, new HomeAssistantNutrition(ha as any));
+  const ctx = { session: 's', jobId: 'j', signal: new AbortController().signal };
+  const call = (name: string, args: unknown) => tools.call(name, args, ctx);
+
+  // Label per 100 g is saved as-is; the tracker scales the eaten 62.9 g.
+  await call('food_log', {
+    meal: 'snack',
+    name: 'Galletas',
+    nutrients: { calories: 480, protein: 6 },
+    nutrients_per: { amount: 100, unit: 'g' },
+    quantity: 62.9,
+    unit: 'g',
+  });
+  assert.deepEqual(calls.at(-2), [
+    'calorie_tracker.save_food',
+    {
+      name: 'Galletas',
+      serving_amount: 100,
+      serving_unit: 'g',
+      calories: 480,
+      protein: 6,
+      kind: 'food',
+    },
+  ]);
+  assert.deepEqual(calls.at(-1), [
+    'calorie_tracker.log_food',
+    { meal: 'snack', food_id: 'new-food', quantity: 62.9, unit: 'g' },
+  ]);
+
+  // 300 g rice (3 × 130) + 4 eggs (4 × 72) over 2 servings = 339 kcal per serving.
+  await call('food_save', {
+    name: 'Arroz con huevo',
+    kind: 'recipe',
+    recipe_servings: 2,
+    ingredient_foods: [
+      { food_id: 'rice', quantity: 0.3, unit: 'kg' },
+      { food_id: 'egg', servings: 4 },
+    ],
+  });
+  assert.deepEqual(calls.at(-1), [
+    'calorie_tracker.save_food',
+    {
+      name: 'Arroz con huevo',
+      serving_amount: 1,
+      serving_unit: 'serving',
+      calories: 339,
+      protein: 16.65,
+      carbohydrates: 42,
+      fat: 9.6,
+      kind: 'recipe',
+      ingredients: ['0.3 kg Arroz', '4 × 1 unit Huevo'],
+      recipe_servings: 2,
+    },
+  ]);
+  await assert.rejects(
+    call('food_save', {
+      name: 'X',
+      kind: 'recipe',
+      recipe_servings: 1,
+      ingredient_foods: [{ food_id: 'egg', quantity: 50, unit: 'g' }],
+    }),
+    /Unit 'g' does not fit/,
+  );
+});

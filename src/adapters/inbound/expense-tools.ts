@@ -28,7 +28,7 @@ export function registerExpenseTools(
 ) {
   tools.add(
     'expense_add',
-    'Record a shared expense in this chat\'s ledger (each currency is tracked separately). Use person names or "me" for the speaker; unknown names are added to the ledger, so check expense_people first and reuse existing spellings. For a receipt photo, read the total, currency, date and items; if anything is unclear or the split was not stated, ask before saving and never guess who participated. split lists everyone who shares the cost, including the payer when they take part: without amounts it splits evenly (weight for unequal shares); give amount for people with exact items and the rest is split among the others. Returns the expense and updated balances. Do not repeat after an uncertain failure; check expense_list.',
+    'Record a shared expense in this chat\'s ledger (each currency is tracked separately). Use person names or "me" for the speaker; unknown names are added to the ledger, so check expense_people first and reuse existing spellings. For a receipt photo, read the total, currency, date and items; if anything is unclear or the split was not stated, ask before saving and never guess who participated. split lists everyone who shares the cost, including the payer when they take part: without amounts it splits evenly (weight for unequal shares); for people with their own items list each item price in items (never add them up yourself; code sums them) or give amount when the receipt shows one figure, and the rest is split among the others. When everyone has items and the total also includes tip, tax, service or delivery, set remainder proportional to spread that extra in proportion. Never compute shares yourself. Returns the expense and updated balances. Do not repeat after an uncertain failure; check expense_list.',
     z.object({
       description: z.string().trim().min(1).max(200),
       amount,
@@ -39,11 +39,13 @@ export function registerExpenseTools(
           z.object({
             person,
             amount: z.number().finite().min(0).max(10_000_000).optional(),
+            items: z.array(z.number().finite().min(0).max(10_000_000)).max(100).optional(),
             weight: z.number().finite().positive().max(1000).optional(),
           }),
         )
         .min(1)
         .max(50),
+      remainder: z.enum(['even', 'proportional']).default('even'),
       date: day.optional(),
       receipt: z.boolean().default(false).describe('true when a receipt image was the source'),
     }),
@@ -54,6 +56,7 @@ export function registerExpenseTools(
         currency: a.currency,
         paidBy: a.paid_by,
         split: a.split,
+        remainder: a.remainder,
         spentOn: a.date || localClock(new Date(), timezone).day,
         receipt: a.receipt,
       }),

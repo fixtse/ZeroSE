@@ -7,7 +7,7 @@ import {
   simplify,
   textTable,
   amountText,
-  splitCents,
+  allocate,
   toCents,
   type Expense,
   type ExpensePerson,
@@ -92,10 +92,13 @@ export interface ExpenseInput {
   split: SplitInput[];
   spentOn: string;
   receipt: boolean;
+  remainder?: 'even' | 'proportional';
 }
 export interface SplitInput {
   person: string;
   amount?: number;
+  /** Item prices this person had; code adds them up. */
+  items?: number[];
   weight?: number;
 }
 
@@ -187,32 +190,20 @@ export class Expenses {
       people.push(await this.person(ledger, part.person, actor, true));
     const ids = people.map((p) => p.id);
     if (new Set(ids).size !== ids.length) throw new Error('Each person may appear once in split');
-    const fixed = input.split.map((part) => (part.amount === undefined ? undefined : part.amount));
-    const fixedCents = fixed.reduce<number>(
-      (sum, value) => sum + (value === undefined ? 0 : Math.round(value * 100)),
-      0,
+    const shares = allocate(
+      total,
+      input.split.map((part, i) => {
+        if (part.amount !== undefined && part.items?.length)
+          throw new Error(`Give ${part.person} either amount or items, not both`);
+        const cents = part.items?.length
+          ? part.items.reduce((sum, price) => sum + Math.round(price * 100), 0)
+          : part.amount === undefined
+            ? undefined
+            : Math.round(part.amount * 100);
+        return { personId: people[i].id, fixedCents: cents, weight: part.weight };
+      }),
+      input.remainder,
     );
-    const rest = people.filter((_, i) => fixed[i] === undefined);
-    if (fixed.some((value) => value !== undefined && !(value >= 0)))
-      throw new Error('Fixed amounts must not be negative');
-    if (fixedCents > total) throw new Error('Fixed amounts exceed the total');
-    if (!rest.length && fixedCents !== total)
-      throw new Error(
-        `Fixed amounts add up to ${fromCents(fixedCents)}, not the total ${fromCents(total)}`,
-      );
-    const shares: ExpenseShare[] = people
-      .map((p, i) =>
-        fixed[i] === undefined ? undefined : { personId: p.id, cents: Math.round(fixed[i]! * 100) },
-      )
-      .filter((s): s is ExpenseShare => !!s);
-    if (rest.length)
-      shares.push(
-        ...splitCents(
-          total - fixedCents,
-          rest.map((p) => p.id),
-          input.split.filter((_, i) => fixed[i] === undefined).map((part) => part.weight ?? 1),
-        ),
-      );
     return {
       description: input.description,
       currency,

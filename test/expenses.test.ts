@@ -5,7 +5,7 @@ import { PostgresAccess } from '../src/adapters/outbound/postgres-access.js';
 import { PostgresExpenses } from '../src/adapters/outbound/postgres-expenses.js';
 import { PostgresGroupMembers } from '../src/adapters/outbound/postgres-group-members.js';
 import { Expenses, type Ledger } from '../src/application/expenses.js';
-import { balances, simplify, splitCents } from '../src/domain/expenses.js';
+import { allocate, balances, simplify, splitCents } from '../src/domain/expenses.js';
 import { toolCapability } from '../src/domain/access.js';
 import { Tools } from '../src/application/tool-registry.js';
 import { registerExpenseTools } from '../src/adapters/inbound/expense-tools.js';
@@ -229,4 +229,41 @@ test('group ledger: shared entries, settlements need creditor confirmation or a 
   } finally {
     await f.close();
   }
+});
+
+test('itemised receipts: code sums items and spreads tip in proportion', () => {
+  // Ana had 8.50 + 2.80, Luis 7.90; 21.60 total includes a 2.40 tip.
+  const shares = allocate(
+    2160,
+    [
+      { personId: 1, fixedCents: 850 + 280 },
+      { personId: 2, fixedCents: 790 },
+    ],
+    'proportional',
+  );
+  assert.deepEqual(shares, [
+    { personId: 1, cents: 1271 },
+    { personId: 2, cents: 889 },
+  ]);
+  assert.equal(
+    shares.reduce((a, s) => a + s.cents, 0),
+    2160,
+  );
+  // Items for one person, the rest shared evenly by the others.
+  assert.deepEqual(
+    allocate(3000, [{ personId: 1, fixedCents: 1200 }, { personId: 2 }, { personId: 3 }]),
+    [
+      { personId: 1, cents: 1200 },
+      { personId: 2, cents: 900 },
+      { personId: 3, cents: 900 },
+    ],
+  );
+  assert.throws(
+    () =>
+      allocate(2160, [
+        { personId: 1, fixedCents: 1130 },
+        { personId: 2, fixedCents: 790 },
+      ]),
+    /remainder proportional/,
+  );
 });

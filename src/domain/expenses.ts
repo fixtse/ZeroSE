@@ -152,3 +152,60 @@ export function textTable(headers: string[], rows: string[][], numeric: boolean[
 }
 export const amountText = (cents: number) =>
   (cents < 0 ? '-' : '') + (Math.abs(cents) / 100).toFixed(2);
+
+export interface SharePart {
+  personId: number;
+  /** Exact cents for this person (an amount, or the sum of their item prices). */
+  fixedCents?: number;
+  weight?: number;
+}
+/**
+ * Turn a receipt total and its parts into exact shares. Fixed parts are kept as given. The rest of
+ * the total goes evenly (or by weight) to parts without a fixed amount; with `proportional`, every
+ * part is fixed and the leftover (tip, tax, service, delivery) is spread in proportion to them.
+ */
+export function allocate(
+  totalCents: number,
+  parts: SharePart[],
+  remainder: 'even' | 'proportional' = 'even',
+): ExpenseShare[] {
+  if (!parts.length) throw new Error('An expense needs at least one participant');
+  if (parts.some((p) => p.fixedCents !== undefined && !(p.fixedCents >= 0)))
+    throw new Error('Fixed amounts must not be negative');
+  const fixed = parts.reduce((sum, p) => sum + (p.fixedCents ?? 0), 0);
+  if (fixed > totalCents)
+    throw new Error(
+      `Item amounts add up to ${fromCents(fixed)}, more than the total ${fromCents(totalCents)}`,
+    );
+  const left = totalCents - fixed;
+  const open = parts.filter((p) => p.fixedCents === undefined);
+  if (remainder === 'proportional') {
+    if (open.length) throw new Error('Proportional extras need items or an amount for everyone');
+    if (!fixed) throw new Error('Proportional extras need item amounts');
+    const extra = splitCents(
+      left,
+      parts.map((p) => p.personId),
+      parts.map((p) => p.fixedCents! || Number.MIN_VALUE),
+    );
+    return parts.map((p, i) => ({ personId: p.personId, cents: p.fixedCents! + extra[i].cents }));
+  }
+  if (!open.length && left)
+    throw new Error(
+      `Item amounts add up to ${fromCents(fixed)}, not the total ${fromCents(totalCents)}; ` +
+        'use remainder proportional to spread tip/tax, or include everyone who shares the rest',
+    );
+  const rest = open.length
+    ? splitCents(
+        left,
+        open.map((p) => p.personId),
+        open.map((p) => p.weight ?? 1),
+      )
+    : [];
+  return parts.map(
+    (p) =>
+      rest.find((r) => r.personId === p.personId) ?? {
+        personId: p.personId,
+        cents: p.fixedCents!,
+      },
+  );
+}
