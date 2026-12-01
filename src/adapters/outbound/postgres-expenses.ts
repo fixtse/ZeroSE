@@ -202,6 +202,75 @@ export class PostgresExpenses implements ExpensesRepository {
       .where(and(eq(expenseLinks.token_hash, tokenHash), gt(expenseLinks.expires_at, sql`now()`)));
     return row;
   }
+  async migrateLedger(bot: string, from: string, to: string) {
+    return this.db.transaction(async (tx) => {
+      const old = await tx
+        .select()
+        .from(expensePeople)
+        .where(and(eq(expensePeople.bot, bot), eq(expensePeople.chat_id, from)));
+      const current = await tx
+        .select()
+        .from(expensePeople)
+        .where(and(eq(expensePeople.bot, bot), eq(expensePeople.chat_id, to)));
+      for (const person of old) {
+        // The same Telegram user wins over a matching name; otherwise the person moves as-is.
+        const match =
+          current.find(
+            (p) => person.telegram_user_id && p.telegram_user_id === person.telegram_user_id,
+          ) ||
+          current.find(
+            (p) =>
+              p.name.toLowerCase() === person.name.toLowerCase() &&
+              (!p.telegram_user_id ||
+                !person.telegram_user_id ||
+                p.telegram_user_id === person.telegram_user_id),
+          );
+        if (!match) {
+          await tx
+            .update(expensePeople)
+            .set({ chat_id: to })
+            .where(eq(expensePeople.id, person.id));
+          continue;
+        }
+        if (!match.telegram_user_id && person.telegram_user_id)
+          await tx
+            .update(expensePeople)
+            .set({ telegram_user_id: person.telegram_user_id })
+            .where(eq(expensePeople.id, match.id));
+        await tx
+          .update(expenses)
+          .set({ payer_id: match.id })
+          .where(eq(expenses.payer_id, person.id));
+        await tx
+          .update(expenseShares)
+          .set({ person_id: match.id })
+          .where(eq(expenseShares.person_id, person.id));
+        await tx
+          .update(expenseSettlements)
+          .set({ from_id: match.id })
+          .where(eq(expenseSettlements.from_id, person.id));
+        await tx
+          .update(expenseSettlements)
+          .set({ to_id: match.id })
+          .where(eq(expenseSettlements.to_id, person.id));
+        await tx.delete(expensePeople).where(eq(expensePeople.id, person.id));
+      }
+      const moved = await tx
+        .update(expenses)
+        .set({ chat_id: to })
+        .where(and(eq(expenses.bot, bot), eq(expenses.chat_id, from)))
+        .returning({ id: expenses.id });
+      await tx
+        .update(expenseSettlements)
+        .set({ chat_id: to })
+        .where(and(eq(expenseSettlements.bot, bot), eq(expenseSettlements.chat_id, from)));
+      // Old links pointed at a chat that no longer exists.
+      await tx
+        .delete(expenseLinks)
+        .where(and(eq(expenseLinks.bot, bot), eq(expenseLinks.chat_id, from)));
+      return { expenses: moved.length };
+    });
+  }
   async revokeLinks(ledger: Ledger) {
     const rows = await this.db
       .delete(expenseLinks)

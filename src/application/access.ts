@@ -60,6 +60,8 @@ export class Access {
     private store: ConversationStore,
     private botUsername: (bot?: BotId) => Promise<string> = async () => '',
     private groupMembers?: GroupMembers,
+    /** Runs after Telegram upgrades a group (new chat ID) and its profile has been copied. */
+    private groupMigrated?: (bot: BotId, from: string, to: string) => Promise<void>,
   ) {}
   async receive(bot: BotId, update: any, accountId?: string, legacyNamespace = false) {
     if (!Number.isSafeInteger(update.update_id)) throw new Error('Invalid update');
@@ -84,8 +86,10 @@ export class Access {
         from !== to
       ) {
         await this.repository.migrateGroup(bot, String(from), String(to));
-        if ((await this.repository.profile(bot, String(to)))?.kind === 'group')
+        if ((await this.repository.profile(bot, String(to)))?.kind === 'group') {
           await this.groupMembers?.repository.migrate(bot, String(from), String(to));
+          await this.groupMigrated?.(bot, String(from), String(to));
+        }
       }
       return;
     }

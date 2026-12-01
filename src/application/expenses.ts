@@ -62,6 +62,8 @@ export interface ExpensesRepository {
   /** The ledger of an unexpired link, if any. */
   link(tokenHash: string): Promise<{ bot: string; chatId: string } | undefined>;
   revokeLinks(ledger: Ledger): Promise<number>;
+  /** Move a chat's ledger to a new chat ID, merging people with an existing ledger there. */
+  migrateLedger(bot: string, from: string, to: string): Promise<{ expenses: number }>;
   settlements(ledger: Ledger): Promise<SettlementRecord[]>;
   addSettlement(
     ledger: Ledger,
@@ -103,6 +105,13 @@ export interface SplitInput {
 }
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+const fold = (value: string) =>
+  value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+const words = (value: string) => fold(value).split(/\s+/).filter(Boolean);
 const me = /^(me|yo|i|mí|mi)$/i;
 const money = (cents: number, currency: string) => ({ amount: fromCents(cents), currency });
 
@@ -117,15 +126,21 @@ export class Expenses {
     const people = await this.repository.people(ledger);
     const value = ref.trim().replace(/^@/, '');
     if (me.test(value)) return this.self(ledger, people, actor);
-    const lower = value.toLowerCase();
-    const found = people.find((p) => p.name.toLowerCase() === lower);
-    if (found) return found;
-    const member = await this.member(ledger, lower);
+    const key = fold(value);
+    const found = people.find((p) => fold(p.name) === key);
+    if (found?.telegramUserId) return found;
+    // A chat member named by full name, first name or @username is that member, never a new person.
+    const member = await this.member(ledger, key);
     if (member) {
+      if (member.userId === actor.telegramUserId) return this.self(ledger, people, actor);
       const linked = people.find((p) => p.telegramUserId === member.userId);
       if (linked) return linked;
+      const unlinked = found || this.unlinkedMatch(people, member.name);
+      if (unlinked)
+        return this.repository.updatePerson(ledger, unlinked.id, { telegramUserId: member.userId });
     }
-    const partial = people.filter((p) => p.name.toLowerCase().split(/\s+/).includes(lower));
+    if (found) return found;
+    const partial = people.filter((p) => words(p.name).includes(key));
     if (partial.length === 1) return partial[0];
     if (partial.length > 1)
       throw new Error(
@@ -134,6 +149,15 @@ export class Expenses {
     if (!create)
       throw new Error(`Unknown person "${ref}". Check expense_people for the ledger's names.`);
     return this.repository.addPerson(ledger, member?.name || value, member?.userId || null);
+  }
+  /** One unlinked ledger person whose name is the member's full name or one of its words. */
+  private unlinkedMatch(people: ExpensePerson[], memberName: string) {
+    const full = fold(memberName);
+    const parts = words(memberName);
+    const matches = people.filter(
+      (p) => !p.telegramUserId && (fold(p.name) === full || parts.includes(fold(p.name))),
+    );
+    return matches.length === 1 ? matches[0] : undefined;
   }
   private async self(ledger: Ledger, people: ExpensePerson[], actor: ExpenseActor) {
     if (ledger.kind === 'user') {
@@ -145,24 +169,28 @@ export class Expenses {
     if (linked) return linked;
     const member = await this.members?.get(ledger.bot, ledger.chatId, actor.telegramUserId);
     const name = member?.name || 'User ' + actor.telegramUserId;
-    const sameName = people.find((p) => p.name.toLowerCase() === name.toLowerCase());
-    if (sameName && !sameName.telegramUserId)
-      return this.repository.updatePerson(ledger, sameName.id, {
+    const unlinked = this.unlinkedMatch(people, name);
+    if (unlinked)
+      return this.repository.updatePerson(ledger, unlinked.id, {
         telegramUserId: actor.telegramUserId,
       });
+    const taken = people.some((p) => fold(p.name) === fold(name));
     return this.repository.addPerson(
       ledger,
-      sameName ? `${name} (${actor.telegramUserId})` : name,
+      taken ? `${name} (${actor.telegramUserId})` : name,
       actor.telegramUserId,
     );
   }
-  private async member(ledger: Ledger, lower: string) {
+  private async member(ledger: Ledger, key: string) {
     if (ledger.kind !== 'group' || !this.members) return undefined;
-    const page = await this.members.list(ledger.bot, ledger.chatId, lower, 0, 10);
-    const exact = page.items.filter(
-      (m) => m.name.toLowerCase() === lower || m.username.toLowerCase() === lower,
+    const page = await this.members.list(ledger.bot, ledger.chatId, '', 0, 200);
+    const present = page.items.filter((m) => m.present);
+    const exact = present.filter(
+      (m) => fold(m.name) === key || fold(m.username) === key || m.userId === key,
     );
-    return exact.length === 1 ? exact[0] : undefined;
+    if (exact.length) return exact.length === 1 ? exact[0] : undefined;
+    const byWord = present.filter((m) => words(m.name).includes(key));
+    return byWord.length === 1 ? byWord[0] : undefined;
   }
 
   async add(ledger: Ledger, actor: ExpenseActor, input: ExpenseInput) {
@@ -509,6 +537,10 @@ export class Expenses {
     if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return undefined;
     return this.repository.link(hashToken(token));
   }
+  /** Telegram changed the group's chat ID (e.g. upgrade to supergroup): keep one ledger. */
+  async migrate(bot: string, from: string, to: string) {
+    return this.repository.migrateLedger(bot, from, to);
+  }
   async revokeLinks(ledger: Ledger) {
     return { revoked: await this.repository.revokeLinks(ledger) };
   }
@@ -567,7 +599,7 @@ export class Expenses {
     const person = await this.person(ledger, ref, actor);
     let telegramUserId: string | undefined;
     if (change.member) {
-      const member = await this.member(ledger, change.member.replace(/^@/, '').toLowerCase());
+      const member = await this.member(ledger, fold(change.member.replace(/^@/, '')));
       if (!member) throw new Error(`No single group member matches "${change.member}"`);
       telegramUserId = member.userId;
     }

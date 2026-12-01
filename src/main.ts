@@ -335,6 +335,11 @@ const access: Access = new Access(
   store,
   (bot) => bots.username(bot),
   groupMemberService,
+  async (bot, from, to) => {
+    // Telegram retired the old ID; keep one ledger and one profile for the group.
+    await expenses.migrate(bot, from, to);
+    await accessRepository.removeProfile(bot, from);
+  },
 );
 const bots = new TelegramBots(
   config,

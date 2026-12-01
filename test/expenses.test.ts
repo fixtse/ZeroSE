@@ -5,6 +5,8 @@ import { PostgresAccess } from '../src/adapters/outbound/postgres-access.js';
 import { PostgresExpenses } from '../src/adapters/outbound/postgres-expenses.js';
 import { PostgresGroupMembers } from '../src/adapters/outbound/postgres-group-members.js';
 import { Expenses, type Ledger } from '../src/application/expenses.js';
+import { Access } from '../src/application/access.js';
+import { GroupMembers } from '../src/application/group-members.js';
 import { allocate, balances, simplify, splitCents } from '../src/domain/expenses.js';
 import { toolCapability } from '../src/domain/access.js';
 import { Tools } from '../src/application/tool-registry.js';
@@ -266,4 +268,187 @@ test('itemised receipts: code sums items and spreads tip in proportion', () => {
       ]),
     /remainder proportional/,
   );
+});
+
+test('a supergroup upgrade moves the ledger to the new chat ID and retires the old profile', async () => {
+  const f = await fixture();
+  try {
+    const profiles = new PostgresAccess(f.store.db, f.config.apiKey);
+    const members = new PostgresGroupMembers(f.store.db);
+    const expenses = new Expenses(new PostgresExpenses(f.store.db), members);
+    const access = new Access(
+      profiles,
+      f.store,
+      async () => '',
+      new GroupMembers(members),
+      async (bot, from, to) => {
+        await expenses.migrate(bot, from, to);
+        await profiles.removeProfile(bot, from);
+      },
+    );
+    await profiles.discover('zero', '-30', 'Piso', 'group');
+    await profiles.saveProfile({
+      ...(await profiles.profile('zero', '-30'))!,
+      enabled: true,
+      capabilities: ['expenses'],
+    });
+    await members.observe('zero', '-30', {
+      userId: '1',
+      name: 'Ana',
+      username: 'ana',
+      present: true,
+    });
+    const old: Ledger = { bot: 'zero', chatId: '-30', kind: 'group' };
+    await expenses.add(
+      old,
+      { telegramUserId: '1' },
+      {
+        description: 'Luz',
+        amount: 40,
+        currency: 'EUR',
+        paidBy: 'me',
+        split: [{ person: 'me' }, { person: 'Luis' }],
+        spentOn: '2026-11-30',
+        receipt: false,
+      },
+    );
+    const link = await expenses.createLink(old, {}, 1);
+    // Telegram announces the upgrade in the old chat (and again in the new one).
+    const upgrade = (id: number, extra: object) => ({
+      update_id: id,
+      message: {
+        chat: { id: id === 1 ? -30 : -100300, type: id === 1 ? 'group' : 'supergroup' },
+        ...extra,
+      },
+    });
+    await access.receive('zero', upgrade(1, { migrate_to_chat_id: -100300 }));
+    await access.receive('zero', upgrade(2, { migrate_from_chat_id: -30 }));
+    assert.equal(await profiles.profile('zero', '-30'), undefined);
+    assert.deepEqual((await profiles.profile('zero', '-100300'))?.capabilities, ['expenses']);
+    const ledger: Ledger = { bot: 'zero', chatId: '-100300', kind: 'group' };
+    const sheet = await expenses.sheet(ledger);
+    assert.deepEqual(
+      sheet.expenses.map((e) => e.description),
+      ['Luz'],
+    );
+    assert.deepEqual(
+      sheet.people.map((p) => [p.name, p.linked]),
+      [
+        ['Ana', true],
+        ['Luis', false],
+      ],
+    );
+    assert.equal(await expenses.linkLedger(link.token), undefined);
+    // "me" still resolves to Ana in the new chat, so no duplicate person is created.
+    await members.observe('zero', '-100300', {
+      userId: '1',
+      name: 'Ana',
+      username: 'ana',
+      present: true,
+    });
+    const balance = await expenses.balance(ledger, { telegramUserId: '1' });
+    assert.deepEqual(balance.you?.owed, [{ from: 'Luis', amount: 20, currency: 'EUR' }]);
+
+    // Merging into a chat that already has entries keeps one person per member.
+    await profiles.discover('zero', '-40', 'Viaje', 'group');
+    await profiles.discover('zero', '-100400', 'Viaje', 'group');
+    const a: Ledger = { bot: 'zero', chatId: '-40', kind: 'group' };
+    const b: Ledger = { bot: 'zero', chatId: '-100400', kind: 'group' };
+    for (const target of [a, b])
+      await expenses.add(
+        target,
+        {},
+        {
+          description: target.chatId,
+          amount: 10,
+          currency: 'EUR',
+          paidBy: 'Ana',
+          split: [{ person: 'Ana' }, { person: 'Luis' }],
+          spentOn: '2026-11-30',
+          receipt: false,
+        },
+      );
+    assert.deepEqual(await expenses.migrate('zero', '-40', '-100400'), { expenses: 1 });
+    assert.deepEqual(
+      (await expenses.people(b)).map((p) => p.name),
+      ['Ana', 'Luis'],
+    );
+    assert.equal((await expenses.list(b, { offset: 0, limit: 10 }, {})).total, 2);
+  } finally {
+    await f.close();
+  }
+});
+
+test('first names and later-joining members resolve to existing people, never duplicates', async () => {
+  const f = await fixture();
+  try {
+    const profiles = new PostgresAccess(f.store.db, f.config.apiKey);
+    await profiles.discover('zero', '-50', 'Casa', 'group');
+    const members = new PostgresGroupMembers(f.store.db);
+    await members.observe('zero', '-50', {
+      userId: '7',
+      name: 'Sergio Romero',
+      username: 'fixt_de',
+      present: true,
+    });
+    const expenses = new Expenses(new PostgresExpenses(f.store.db), members);
+    const ledger: Ledger = { bot: 'zero', chatId: '-50', kind: 'group' };
+    const sergio = { telegramUserId: '7' };
+    // "Pagado por Sergio, dividido entre los dos": Sergio is the speaker, Edson is not in the chat yet.
+    const added = await expenses.add(ledger, sergio, {
+      description: 'Twist and Shout',
+      amount: 18,
+      currency: 'EUR',
+      paidBy: 'Sergio',
+      split: [{ person: 'Sergio' }, { person: 'Edson' }],
+      spentOn: '2026-12-01',
+      receipt: true,
+    });
+    assert.equal(added.expense.paid_by, 'Sergio Romero');
+    assert.deepEqual(
+      (await expenses.people(ledger)).map((p) => [p.name, p.linked]),
+      [
+        ['Edson', false],
+        ['Sergio Romero', true],
+      ],
+    );
+    // Edson joins with his full Telegram name; both "Edson" and his own "yo" find the same person.
+    await members.observe('zero', '-50', {
+      userId: '8',
+      name: 'Edson Pérez',
+      username: 'edsonp',
+      present: true,
+    });
+    await expenses.add(
+      ledger,
+      { telegramUserId: '8' },
+      {
+        description: 'Pan',
+        amount: 2,
+        currency: 'EUR',
+        paidBy: 'yo',
+        split: [{ person: 'yo' }, { person: 'sergio' }],
+        spentOn: '2026-12-02',
+        receipt: false,
+      },
+    );
+    await expenses.add(ledger, sergio, {
+      description: 'Agua',
+      amount: 1,
+      currency: 'EUR',
+      paidBy: '@edsonp',
+      split: [{ person: 'Edson' }],
+      spentOn: '2026-12-02',
+      receipt: false,
+    });
+    assert.deepEqual(
+      (await expenses.people(ledger)).map((p) => [p.name, p.linked]),
+      [
+        ['Edson', true],
+        ['Sergio Romero', true],
+      ],
+    );
+  } finally {
+    await f.close();
+  }
 });
