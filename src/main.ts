@@ -112,12 +112,7 @@ import { TelegramWebhook } from './adapters/outbound/telegram-webhook.js';
 import { TelegramCommands } from './adapters/outbound/telegram-commands.js';
 import { TelegramBots } from './adapters/inbound/telegram-bots.js';
 import { PostgresAccess } from './adapters/outbound/postgres-access.js';
-import {
-  Access,
-  hasTaskList,
-  nutritionConnection,
-  scopedConfig,
-} from './application/access.js';
+import { Access, hasTaskList, nutritionConnection, scopedConfig } from './application/access.js';
 import { AdminAuth } from './adapters/inbound/admin-auth.js';
 import { Admin } from './adapters/inbound/admin.js';
 import { GroupMembers } from './application/group-members.js';
