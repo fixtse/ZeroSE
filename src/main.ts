@@ -330,6 +330,11 @@ const integrationAccess = new IntegrationAccess(integrationRepository, credentia
 const groupMembers = new PostgresGroupMembers(store.db);
 const groupMemberService = new GroupMembers(groupMembers);
 const expenses = new Expenses(new PostgresExpenses(store.db), groupMembers);
+// Per-chat Telegram menus; the bot registry is looked up lazily when a menu is published.
+const chatCommands = new TelegramCommands(
+  (bot) => bots.get(bot),
+  (profile) => hasTaskList(config, profile),
+);
 const access: Access = new Access(
   accessRepository,
   store,
@@ -339,6 +344,14 @@ const access: Access = new Access(
     // Telegram retired the old ID; keep one ledger and one profile for the group.
     await expenses.migrate(bot, from, to);
     await accessRepository.removeProfile(bot, from);
+    // The new chat ID has no command menu yet; publish it without failing the migration.
+    const migrated = await accessRepository.profile(bot, to);
+    if (migrated)
+      await chatCommands
+        .configure(migrated)
+        .catch(() =>
+          console.error(JSON.stringify({ event: 'migrated_group_commands_failed', bot })),
+        );
   },
 );
 const bots = new TelegramBots(
@@ -892,10 +905,7 @@ const codex = new AIAgent(
           'Assistant',
         ),
     ),
-    new TelegramCommands(
-      (bot) => bots.get(bot),
-      (profile) => hasTaskList(config, profile),
-    ),
+    chatCommands,
     (scoped) => new HomeAssistantSpeech(scoped.homeAssistant, scoped.media.maxBytes),
     async (scoped, text, signal) => {
       const media = new Media(scoped),

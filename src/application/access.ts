@@ -105,6 +105,7 @@ export class Access {
       kind,
     );
     if (kind === 'group') await this.groupMembers?.observe(bot, chatId, message);
+    let ambient = false;
     if (!membershipEvent(message)) {
       const profile = await this.repository.profile(bot, chatId);
       if (!profile?.enabled || profile.kind !== kind) return;
@@ -126,9 +127,13 @@ export class Access {
         )
           return;
       }
-      if (bot === 'zero' && kind === 'group' && profile.mentionOnly !== false) {
+      if (bot === 'zero' && kind === 'group') {
         const username = await ownUsername();
-        if (username && !addressed(message, username, profile.respondToReplies !== false)) {
+        if (
+          username &&
+          !addressed(message, username, profile.respondToReplies !== false) &&
+          profile.mentionOnly !== false
+        ) {
           // Not for Zero: keep it as conversation context without running the assistant.
           const text = String(message.text || message.caption || '').trim();
           const sender =
@@ -144,6 +149,8 @@ export class Access {
             );
           return;
         }
+        // Answering everything: the model decides whether an unaddressed message is for it.
+        ambient = !!username && !addressed(message, username, profile.respondToReplies !== false);
       }
       if (bot !== 'zero' && kind === 'group') {
         const mentions = telegramMentions(message);
@@ -161,7 +168,13 @@ export class Access {
     }
     return this.store.enqueue(
       telegramSession(bot, chatId),
-      { kind: 'telegram', bot, message, ...(accountId ? { accountId } : {}) },
+      {
+        kind: 'telegram',
+        bot,
+        message,
+        ...(accountId ? { accountId } : {}),
+        ...(ambient ? { ambient: true } : {}),
+      },
       `${bot === 'zero' ? 'telegram' + (accountId && !legacyNamespace ? ':' + accountId : '') : bot + (accountId ? ':' + accountId : '')}:${update.update_id}`,
     );
   }

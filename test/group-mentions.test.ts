@@ -60,7 +60,10 @@ test('Zero answers groups only when addressed and keeps other messages as contex
       mentionOnly: false,
     });
     assert.equal((await repository.profile('zero', '-100700'))?.mentionOnly, false);
-    assert.ok(await send({ text: 'hola' }));
+    const ambient = await send({ text: 'hola' });
+    assert.equal((ambient as any).payload.ambient, true);
+    const direct = await send(mention('@fixtchat_bot hola', 'fixtchat_bot'));
+    assert.equal((direct as any).payload.ambient, undefined);
   } finally {
     await f.close();
   }

@@ -64,6 +64,8 @@ ${request}`,
     context.memoryMode = scope.profile?.memoryMode || scope.config.memory.mode || 'advanced';
     if (job.payload.kind === 'telegram' && !context.capabilities?.includes('transcription')) {
       const message = job.payload.message;
+      if (!message.text && !message.caption && job.payload.ambient === true)
+        return { output: '', deliver: false, voice: false };
       if (!message.text && !message.caption)
         return {
           output: replyText(
