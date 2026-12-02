@@ -167,6 +167,7 @@ export const accessProfiles = pgTable(
     timezone: text(),
     voice_replies: boolean().notNull().default(true),
     respond_to_replies: boolean().notNull().default(true),
+    mention_only: boolean().notNull().default(true),
     prompt_preset: text().$type<MemoryPolicy>(),
     assistant_id: text(),
   },

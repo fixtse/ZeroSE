@@ -23,6 +23,8 @@ export const english: Record<string, string> = {
   'Usuario de Calorie Tracker': 'Calorie Tracker user',
   Calorías: 'Calories',
   'Gastos compartidos': 'Shared expenses',
+  'Responder solo cuando me mencionen, contesten o usen un comando':
+    'Only answer when mentioned, replied to or given a command',
   Cuentas: 'Expenses',
   'Recargar cuentas': 'Reload expenses',
   'Abrir en una pestaña nueva': 'Open in a new tab',

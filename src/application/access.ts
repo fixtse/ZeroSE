@@ -109,6 +109,8 @@ export class Access {
       const profile = await this.repository.profile(bot, chatId);
       if (!profile?.enabled || profile.kind !== kind) return;
       if (kind === 'user' && String(message.from?.id) !== chatId) return;
+      let botName: string | undefined;
+      const ownUsername = async () => (botName ??= (await this.botUsername(bot)).toLowerCase());
       if (
         bot === 'zero' &&
         kind === 'group' &&
@@ -116,13 +118,32 @@ export class Access {
         message.reply_to_message?.from?.is_bot === true &&
         typeof message.reply_to_message.from.username === 'string'
       ) {
-        const username = (await this.botUsername(bot)).toLowerCase();
+        const username = await ownUsername();
         if (
           username &&
           message.reply_to_message.from.username.toLowerCase() === username &&
           !telegramMentions(message).includes(username)
         )
           return;
+      }
+      if (bot === 'zero' && kind === 'group' && profile.mentionOnly !== false) {
+        const username = await ownUsername();
+        if (username && !addressed(message, username, profile.respondToReplies !== false)) {
+          // Not for Zero: keep it as conversation context without running the assistant.
+          const text = String(message.text || message.caption || '').trim();
+          const sender =
+            [message.from?.first_name, message.from?.last_name].filter(Boolean).join(' ') ||
+            message.from?.username ||
+            'Alguien';
+          if (text && !message.from?.is_bot)
+            await this.store.addMessage(
+              telegramSession(bot, chatId),
+              'user',
+              `[${sender}, sin dirigirse al asistente]: ${text.slice(0, 4000)}`,
+              false,
+            );
+          return;
+        }
       }
       if (bot !== 'zero' && kind === 'group') {
         const mentions = telegramMentions(message);
@@ -224,4 +245,20 @@ export function scopedConfig(base: Config, profile: AccessProfile): Config {
       voiceReplies: base.telegram.voiceReplies && profile.voiceReplies !== false,
     },
   };
+}
+
+/** A group message meant for this bot: a mention, a reply to it, or a command for it. */
+function addressed(message: any, username: string, replies: boolean) {
+  if (telegramMentions(message).includes(username)) return true;
+  const replied = message.reply_to_message?.from;
+  if (
+    replies &&
+    replied?.is_bot === true &&
+    String(replied.username || '').toLowerCase() === username
+  )
+    return true;
+  const command = /^\/[a-z0-9_]+(?:@([a-z0-9_]+))?(?:\s|$)/i.exec(
+    String(message.text || message.caption || ''),
+  );
+  return !!command && (!command[1] || command[1].toLowerCase() === username);
 }

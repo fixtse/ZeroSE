@@ -50,6 +50,8 @@ export interface AccessProfile {
   replyLanguage?: ReplyLanguage;
   voiceReplies?: boolean;
   respondToReplies?: boolean;
+  /** Groups: answer only when mentioned, replied to or given a command; other messages are context. */
+  mentionOnly?: boolean;
   notifications?: ProfileNotifications;
   morningImportAutomation?: string;
   morningCallbackDefault?: boolean;

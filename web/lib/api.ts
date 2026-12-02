@@ -67,6 +67,7 @@ export interface Profile {
   replyLanguage?: 'en' | 'es';
   voiceReplies?: boolean;
   respondToReplies?: boolean;
+  mentionOnly?: boolean;
   timezone?: string;
   defaultModel?: string;
   alternateModels?: string[];

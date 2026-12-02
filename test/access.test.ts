@@ -280,7 +280,13 @@ test('group migration carries access and encrypted settings without enqueueing s
       undefined,
     );
     const migrated = (await repository.profile('helper', '-10020'))!;
-    assert.deepEqual(migrated, { ...source, chatId: '-10020', context: '', contextRevision: 0 });
+    assert.deepEqual(migrated, {
+      ...source,
+      chatId: '-10020',
+      context: '',
+      contextRevision: 0,
+      mentionOnly: true,
+    });
     assert.equal(await f.store.claim([]), undefined, 'Migration must not reach the agent');
     assert.equal(await repository.profile('zero', '-10020'), undefined);
     assert.equal((await repository.profile('helper', '-10'))?.enabled, true);

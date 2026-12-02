@@ -60,6 +60,7 @@ const profileSchema = z.object({
   enabled: z.boolean(),
   voiceReplies: z.boolean().optional(),
   respondToReplies: z.boolean().optional(),
+  mentionOnly: z.boolean().optional(),
   notifications: z
     .object({
       reminderTarget: notificationTarget.nullable().optional(),
@@ -144,6 +145,7 @@ function publicProfile(
     replyLanguage: p.replyLanguage || 'es',
     voiceReplies: p.voiceReplies !== false,
     respondToReplies: p.respondToReplies !== false,
+    mentionOnly: p.mentionOnly !== false,
     speech: p.speech || {
       stt: 'default',
       sttLanguage: 'es-ES',
@@ -1030,6 +1032,7 @@ export class Admin {
           approved: !!previous?.approved || !!previous?.enabled || input.enabled,
           voiceReplies: input.voiceReplies ?? previous?.voiceReplies ?? true,
           respondToReplies: input.respondToReplies ?? previous?.respondToReplies ?? true,
+          mentionOnly: input.mentionOnly ?? previous?.mentionOnly ?? true,
           notifications: input.notifications
             ? {
                 ...input.notifications,

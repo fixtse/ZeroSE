@@ -224,7 +224,12 @@ export function ProfileEditor({
         label: String(data.get('label') || '').trim(),
         enabled: approved,
         voiceReplies: data.has('voiceReplies'),
-        ...(kind === 'group' ? { respondToReplies: data.has('respondToReplies') } : {}),
+        ...(kind === 'group'
+          ? {
+              respondToReplies: data.has('respondToReplies'),
+              mentionOnly: data.has('mentionOnly'),
+            }
+          : {}),
         timezone: String(data.get('timezone') || '').trim(),
         memoryMode: data.get('memoryMode'),
         replyLanguage: data.get('replyLanguage') || current?.replyLanguage || 'es',
@@ -655,6 +660,14 @@ export function ProfileEditor({
                     label={t('Respuestas de voz')}
                     defaultChecked={current?.voiceReplies !== false}
                   />
+                  {kind === 'group' && (
+                    <CheckField
+                      id="profile-mention-only"
+                      name="mentionOnly"
+                      label={t('Responder solo cuando me mencionen, contesten o usen un comando')}
+                      defaultChecked={current?.mentionOnly !== false}
+                    />
+                  )}
                   {kind === 'group' && (
                     <CheckField
                       id="profile-respond-to-replies"

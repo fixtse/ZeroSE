@@ -1,0 +1,1 @@
+ALTER TABLE "access_profiles" ADD COLUMN IF NOT EXISTS "mention_only" boolean DEFAULT true NOT NULL;
