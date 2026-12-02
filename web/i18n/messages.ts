@@ -23,6 +23,16 @@ export const english: Record<string, string> = {
   'Usuario de Calorie Tracker': 'Calorie Tracker user',
   Calorías: 'Calories',
   'Gastos compartidos': 'Shared expenses',
+  Supergrupo: 'Supergroup',
+  'Comprobando qué mensajes recibe el bot…': 'Checking which messages the bot receives\u2026',
+  'El bot no es miembro de este grupo en Telegram.':
+    'The bot is not a member of this Telegram group.',
+  'el bot recibe todos los mensajes del grupo': 'the bot receives every group message',
+  'es administrador': 'it is an administrator',
+  'el bot solo recibe menciones, respuestas a sus mensajes y comandos, aunque desactives la opción anterior. Hazlo administrador del grupo o desactiva el modo privacidad en @BotFather (/setprivacy) y vuelve a añadirlo al grupo.':
+    'the bot only receives mentions, replies to its messages and commands, even if you turn off the option above. Make it a group administrator or turn off privacy mode in @BotFather (/setprivacy) and add it to the group again.',
+  'Volver a comprobar': 'Check again',
+  'No disponible.': 'Not available.',
   'Responder solo cuando me mencionen, contesten o usen un comando':
     'Only answer when mentioned, replied to or given a command',
   Cuentas: 'Expenses',

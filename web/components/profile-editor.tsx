@@ -57,6 +57,7 @@ import { AssistantAssignment } from './assistant-assignment';
 import { ProfileCatalogs } from './profile-catalogs';
 import { ProfileSpeech, defaultSpeech } from './profile-speech';
 import { ProfileExpenses } from './profile-expenses';
+import { GroupReach } from './group-reach';
 const capabilities = {
   web: 'Búsqueda web y lectura de páginas',
   transcription: 'Transcripción y archivos multimedia',
@@ -667,6 +668,9 @@ export function ProfileEditor({
                       label={t('Responder solo cuando me mencionen, contesten o usen un comando')}
                       defaultChecked={current?.mentionOnly !== false}
                     />
+                  )}
+                  {kind === 'group' && current?.kind === 'group' && (
+                    <GroupReach profile={current} />
                   )}
                   {kind === 'group' && (
                     <CheckField

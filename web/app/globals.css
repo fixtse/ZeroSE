@@ -3913,3 +3913,32 @@ footer span + span {
   border-radius: 0.75rem;
   background: var(--background);
 }
+
+.group-reach {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+}
+.group-reach p {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+.group-reach > svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+.group-reach[data-state='ok'] > svg {
+  color: var(--primary);
+}
+.group-reach[data-state='warning'] > svg {
+  color: var(--muted-foreground);
+}
+.group-reach[data-state='loading'] {
+  color: var(--muted-foreground);
+}

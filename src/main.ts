@@ -119,6 +119,7 @@ import { GroupMembers } from './application/group-members.js';
 import { PostgresGroupMembers } from './adapters/outbound/postgres-group-members.js';
 import { GroupMembersAdmin } from './adapters/inbound/group-members-admin.js';
 import { ExpensesAdmin } from './adapters/inbound/expenses-admin.js';
+import { GroupReachAdmin } from './adapters/inbound/group-reach-admin.js';
 import { ExpenseSheet } from './adapters/inbound/expense-sheet.js';
 import { ProfileToolsAdmin } from './adapters/inbound/profile-tools-admin.js';
 import { ProfileMemoryAdmin } from './adapters/inbound/profile-memory-admin.js';
@@ -1034,6 +1035,7 @@ const codex = new AIAgent(
       }),
     )
     .withExpenses(new ExpensesAdmin(accessRepository, expenses))
+    .withGroupReach(new GroupReachAdmin(accessRepository, (bot) => bots.get(bot)))
     .withLocationExposure(exposeLocationEntities)
     .withNotificationDestinationExposure(exposeNotificationDestinationEntities)
     .withHomeAssistantConnection(homeAssistantConnection)
