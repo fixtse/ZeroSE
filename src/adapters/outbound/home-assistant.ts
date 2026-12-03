@@ -369,7 +369,11 @@ export class HomeAssistant {
     );
   }
   async shopping(signal?: AbortSignal) {
-    const entity = this.config.shoppingListEntity;
+    return this.todoItems(this.config.shoppingListEntity, signal);
+  }
+  async todoItems(entity: string, signal?: AbortSignal) {
+    if (!/^todo\.[a-z0-9_]+$/.test(entity))
+      throw new Error('Expected a Home Assistant to-do entity ID');
     await this.assertExposed([entity], signal);
     const result = await this.request(
       'services/todo/get_items?return_response',
@@ -378,7 +382,7 @@ export class HomeAssistant {
     );
     const items = result?.service_response?.[entity]?.items;
     if (!Array.isArray(items))
-      throw new Error('Home Assistant did not return the configured to-do list');
+      throw new Error('Home Assistant did not return items for the requested to-do list');
     return items;
   }
   async changeShopping(

@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { HomeAssistant } from '../src/adapters/outbound/home-assistant.js';
+import { registerHomeAssistantControl } from '../src/adapters/inbound/ha-control-tools.js';
 import { createHttpServer } from '../src/adapters/inbound/http-server.js';
+import { Tools } from '../src/application/tool-registry.js';
 import { chunks } from '../src/adapters/outbound/telegram.js';
 import { fixture } from './helpers.js';
 import { readFileSync } from 'node:fs';
@@ -78,7 +80,16 @@ test('Home Assistant verifies shopping writes and rejects other domains and ambi
     res.end(
       JSON.stringify(
         req.url?.includes('get_items')
-          ? { service_response: { 'todo.shopping_list': { items } } }
+          ? {
+              service_response: {
+                [body.entity_id]: {
+                  items:
+                    body.entity_id === 'todo.shopping_list'
+                      ? items
+                      : [{ uid: 'trip', summary: 'Passport', status: 'needs_action' }],
+                },
+              },
+            }
           : [],
       ),
     );
@@ -91,6 +102,32 @@ test('Home Assistant verifies shopping writes and rejects other domains and ambi
   f.config.homeAssistant.url = `http://127.0.0.1:${(server.address() as any).port}`;
   try {
     const ha = new HomeAssistant(f.config.homeAssistant, assistExposureFixture());
+    const tools = new Tools({ async audit() {} });
+    registerHomeAssistantControl(tools, ha, {
+      async read() {
+        return { revision: 1, prompt: '', homeAssistant: true };
+      },
+      async update() {
+        return undefined;
+      },
+    });
+    assert.deepEqual(
+      await tools.call(
+        'ha_entity',
+        { entity_id: 'todo.cosas_de_peru', include_items: true },
+        { session: 'owner', jobId: 'trip', signal: new AbortController().signal },
+      ),
+      {
+        items: [{ uid: 'trip', summary: 'Passport', status: 'needs_action' }],
+        total: 1,
+        offset: 0,
+        next_offset: null,
+      },
+    );
+    const denied = new HomeAssistant(f.config.homeAssistant, async () => []);
+    const reads = calls.length;
+    await assert.rejects(() => denied.todoItems('todo.cosas_de_peru'), /not exposed/);
+    assert.equal(calls.length, reads);
     await assert.rejects(() => ha.changeShopping('complete', 'milk'), /unique item UID/);
     const after = await ha.changeShopping('complete', 'one');
     assert.equal(after[0].status, 'completed');

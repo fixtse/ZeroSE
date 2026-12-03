@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Tools } from '../../application/tool-registry.js';
-import { jsonPage } from '../../application/context-budget.js';
+import { jsonPage, listPage } from '../../application/context-budget.js';
 import type { ZeroSettingsPort } from '../../application/zero-settings.js';
 import type { HomeAssistant } from '../outbound/home-assistant.js';
 
@@ -28,13 +28,19 @@ export function registerHomeAssistantControl(
   );
   tools.add(
     'ha_entity',
-    'Read the current state and attributes of an entity exposed to Assist. Continue large JSON with result_offset=next_offset.',
+    'Read an entity exposed to Assist. Set include_items for a todo list’s items. Continue item pages with offset=next_offset and JSON fragments with result_offset=next_offset.',
     z.object({
       entity_id: z.string().regex(/^[a-z_]+\.[a-z0-9_]+$/),
+      include_items: z.boolean().default(false),
+      offset: z.number().int().min(0).default(0),
       result_offset: z.number().int().min(0).default(0),
     }),
     async (a, c) => {
       await enabled();
+      if (a.include_items) {
+        const items = await ha.todoItems(a.entity_id, c.signal);
+        return jsonPage(listPage(items, a.offset), a.result_offset);
+      }
       return jsonPage(
         await ha.assistCommand(
           { type: 'assistant_zero/assist/entity', entity_id: a.entity_id },
