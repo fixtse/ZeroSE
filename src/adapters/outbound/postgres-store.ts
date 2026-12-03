@@ -117,8 +117,21 @@ export class Store implements ConversationStore, AuditPort, MemoryRepository {
   private decode(row: any): Job {
     return { ...row, created: row.created.toISOString() };
   }
+  private enqueueListeners = new Set<() => void>();
+
+  subscribeEnqueue(wake: () => void) {
+    this.enqueueListeners.add(wake);
+    return () => {
+      this.enqueueListeners.delete(wake);
+    };
+  }
+
+  notifyEnqueued() {
+    for (const wake of this.enqueueListeners) wake();
+  }
+
   async enqueue(session: string, payload: unknown, dedupe: string = randomUUID()): Promise<Job> {
-    await this.db
+    const [inserted] = await this.db
       .insert(jobs)
       .values({
         id: randomUUID(),
@@ -126,7 +139,10 @@ export class Store implements ConversationStore, AuditPort, MemoryRepository {
         dedupe,
         payload: sql`${JSON.stringify(payload)}::jsonb`,
       })
-      .onConflictDoNothing({ target: jobs.dedupe });
+      .onConflictDoNothing({ target: jobs.dedupe })
+      .returning(this.jobSelection());
+    this.notifyEnqueued();
+    if (inserted) return this.decode(inserted);
     const [row] = await this.db
       .select(this.jobSelection())
       .from(jobs)
@@ -141,7 +157,7 @@ export class Store implements ConversationStore, AuditPort, MemoryRepository {
     const [row] = await this.db.select(this.jobSelection()).from(jobs).where(eq(jobs.id, id));
     return row ? this.decode(row) : undefined;
   }
-  async claim(excluded: string[]): Promise<Job | undefined> {
+  async claim(excluded: string[], lane?: 'interactive' | 'memory'): Promise<Job | undefined> {
     return this.db.transaction(async (client) => {
       // Serialize claims as well as locking rows so concurrent callers cannot claim one session twice.
       await execute(
@@ -160,6 +176,22 @@ export class Store implements ConversationStore, AuditPort, MemoryRepository {
           .where(
             and(
               eq(jobs.status, 'pending'),
+              lane === 'memory'
+                ? and(
+                    sql`${jobs.payload}->>'kind' = 'memory_extract'`,
+                    notExists(
+                      client
+                        .select({ id: running.id })
+                        .from(running)
+                        .where(
+                          sql`${running.id} = ${jobs.payload}->'turn'->>'source'
+                            AND ${running.status} IN ('pending', 'running')`,
+                        ),
+                    ),
+                  )
+                : lane === 'interactive'
+                  ? sql`${jobs.payload}->>'kind' IS DISTINCT FROM 'memory_extract'`
+                  : undefined,
               notInArray(jobs.session, excluded),
               notExists(runningSession),
             ),

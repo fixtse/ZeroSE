@@ -375,7 +375,7 @@ async function profilePhoto(bot: string, chatId: string) {
   };
   return (await attempt(bot)) || (bot === 'zero' ? undefined : await attempt('zero'));
 }
-const ruleRepository = new PostgresRules(store.db);
+const ruleRepository = new PostgresRules(store.db, undefined, () => store.notifyEnqueued());
 await ruleRepository.initialize();
 const localRuleScheduler = new LocalRuleScheduler(ruleRepository);
 const places = new OpenStreetMapPlaces(config.places?.photonUrl, config.places?.osrmUrl);
@@ -520,7 +520,18 @@ async function canRespond(job: Job, result?: JobResult) {
   );
 }
 /** catalog lists every tool the profile could use, ignoring its disabled list and enabled state. */
-async function services(context: ToolContext, catalog = false) {
+const turnServices = new WeakMap<ToolContext, ReturnType<typeof buildServices>>();
+function services(context: ToolContext, catalog = false) {
+  if (catalog) return buildServices(context, true);
+  let scope = turnServices.get(context);
+  if (!scope) {
+    scope = buildServices(context);
+    turnServices.set(context, scope);
+  }
+  return scope;
+}
+
+async function buildServices(context: ToolContext, catalog = false) {
   const address = sessionAddress(context.session);
   const profile = await access.forSession(context.session);
   if (address && !profile?.enabled && !catalog) throw new Error('Chat is not permitted');
@@ -533,7 +544,6 @@ async function services(context: ToolContext, catalog = false) {
   const settings = await zeroSettings.read();
   const nutrition = profile ? nutritionConnection(config, profile) : undefined;
   const permitted = (name: string) => {
-    if (!modelAllowsApplicationTool(context.aiModel, name)) return false;
     if (
       profile?.owner &&
       !settings.homeAssistant &&
@@ -605,6 +615,7 @@ async function services(context: ToolContext, catalog = false) {
       );
     },
     permitted,
+    (name) => modelAllowsApplicationTool(context.aiModel, name),
   );
   registerGoogleTools(tools, google);
   registerContextTools(tools, userContext, profile?.contextRevision || 0, !!profile);
@@ -759,16 +770,32 @@ const codex = new AIAgent(
       telegram: (job, context) => processManagedMessage.execute(job, context),
       // Old queued consolidation jobs are retired without replaying historical messages.
       consolidate: async () => ({ output: 'Scheduled consolidation retired', deliver: false }),
-      memory_extract: (job, context) =>
-        new ExtractMemory(new Mem0Extractor(codex), async () => {
-          const scope = await services(context);
+      memory_extract: async (job, context) => {
+        const parent =
+          typeof job.payload.turn?.source === 'string'
+            ? await store.job(job.payload.turn.source)
+            : undefined;
+        if (!parent || !(await canRespond(parent)))
+          return { output: 'Memory source is unavailable', deliver: false };
+        const memoryContext = { ...context, session: parent.session };
+        return new ExtractMemory(new Mem0Extractor(codex), async () => {
+          const profile = await access.forSession(parent.session);
+          const scoped = profile ? scopedConfig(config, profile) : config;
+          memoryContext.capabilities = profile?.capabilities;
+          memoryContext.memoryMode = scoped.memory.mode || 'advanced';
           return {
-            memory: scope.memory,
-            profile: scope.config.memory.sharedProfile || job.session,
-            timezone: scope.config.timezone,
-            enabled: scope.config.memory.mode !== 'none' && (await canRespond(job)),
+            memory: new Memory(
+              scoped.memory,
+              memoryRepository,
+              configuredEmbeddings,
+              memoryReranker,
+            ),
+            profile: scoped.memory.sharedProfile || parent.session,
+            timezone: scoped.timezone,
+            enabled: scoped.memory.mode !== 'none' && (await canRespond(parent)),
           };
-        }).execute(job.payload.turn, context),
+        }).execute(job.payload.turn, memoryContext);
+      },
       morning: notify,
       event_reminders: notify,
       rule_notification: async (job, context) => {
@@ -1099,6 +1126,7 @@ const codex = new AIAgent(
         (session, now) => ruleRepository.panelTimers(session, now),
         (session, id, action) => rules.changePanelTimer(session, id, action),
       ),
+      (id, signal) => assistant.waitForCompletion(id, signal),
     ),
     zeroSettings,
     integrationAccess,

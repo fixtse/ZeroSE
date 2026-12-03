@@ -14,7 +14,8 @@ export interface ConversationStore {
   setCursor(name: string, value: number): Promise<void>;
   enqueue(session: string, payload: unknown, dedupe?: string): Promise<Job>;
   job(id: string): Promise<Job | undefined>;
-  claim(excluded: string[]): Promise<Job | undefined>;
+  subscribeEnqueue?(wake: () => void): () => void;
+  claim(excluded: string[], lane?: 'interactive' | 'memory'): Promise<Job | undefined>;
   finish(id: string, output: string): Promise<void>;
   fail(id: string, error: string): Promise<void>;
   thread(session: string): Promise<string | undefined>;

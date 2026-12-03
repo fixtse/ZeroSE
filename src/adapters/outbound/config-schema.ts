@@ -41,6 +41,7 @@ export const ServiceConfigSchema = z.object({
       args: z.array(z.string()).default([]),
       model: z.string().default('gpt-6-luna'),
       effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('medium'),
+      voiceEffort: z.enum(['low', 'medium', 'high', 'xhigh', 'max', 'inherit']).optional(),
       home: z.string().default('./data/codex'),
       timeoutMs: z.number().positive().default(300_000),
     })

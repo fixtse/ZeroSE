@@ -54,6 +54,57 @@ test('job worker runs different sessions concurrently and preserves order within
     await f.close();
   }
 });
+test('a follow-up runs while automatic memory is still extracting at concurrency one', async () => {
+  const f = await fixture();
+  f.config.concurrency = 1;
+  let extractionStarted = false;
+  let finishExtraction!: () => void;
+  const extractionGate = new Promise<void>((resolve) => {
+    finishExtraction = resolve;
+  });
+  const worker = new Assistant(
+    f.config,
+    f.store,
+    {
+      chat: async (job) => {
+        if (job.payload.text === 'first') {
+          await f.store.enqueue(`system:memory-extract:${job.session}`, {
+            kind: 'memory_extract',
+            turn: { source: job.id },
+          });
+        }
+        return { output: job.payload.text };
+      },
+      memory_extract: async () => {
+        extractionStarted = true;
+        await extractionGate;
+        return { output: 'extracted', deliver: false };
+      },
+    },
+    { async cleanup() {} },
+    {
+      async send() {},
+      async sendImage() {},
+      async sendVoice() {},
+      async typing() {},
+      async input() {
+        throw new Error('unused');
+      },
+    },
+  );
+  try {
+    worker.start();
+    await f.store.enqueue('one', { kind: 'chat', text: 'first' });
+    await until(async () => extractionStarted);
+    const second = await f.store.enqueue('one', { kind: 'chat', text: 'second' });
+    await until(async () => (await f.store.job(second.id))?.status === 'done');
+  } finally {
+    finishExtraction();
+    await worker.close();
+    await f.close();
+  }
+});
+
 test('delivery errors fail a job without replaying the completed action', async () => {
   const f = await fixture();
   let actions = 0,

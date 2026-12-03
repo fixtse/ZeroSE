@@ -13,15 +13,12 @@ Comunica el resultado de forma útil, sin exponer procesos internos innecesarios
 /** Runtime facts belong to the current profile, independently of mem0 settings. */
 export function renderUserPrompt(
   template: string,
-  values: { now: string; timezone: string; name: string; context: string; identity?: string },
+  values: { now?: string; timezone: string; name: string; context: string; identity?: string },
 ): string {
   const instructions = [template];
   if (values.identity) instructions.push(`Nombre del asistente: ${values.identity}.`);
-  instructions.push(
-    `Fecha y hora actuales: ${values.now}.`,
-    `Zona horaria: ${values.timezone}.`,
-    `Nombre del usuario: ${values.name}.`,
-  );
+  if (values.now) instructions.push(`Fecha y hora actuales: ${values.now}.`);
+  instructions.push(`Zona horaria: ${values.timezone}.`, `Nombre del usuario: ${values.name}.`);
   if (values.context.trim())
     instructions.push(`Contexto del usuario o grupo (datos de este perfil):\n${values.context}`);
   return instructions.join('\n');

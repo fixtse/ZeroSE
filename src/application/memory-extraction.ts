@@ -27,7 +27,7 @@ export interface MemoryExtractionPort {
   ): Promise<MemoryFragment[]>;
 }
 
-/** Runs in the chat queue, separately from delivery. Never replays pending history. */
+/** Processes completed turns on the background memory queue. Never replays pending history. */
 export class ExtractMemory {
   constructor(
     private extractor: MemoryExtractionPort,

@@ -75,6 +75,7 @@ export class VoiceBridge {
     private userSession?: (userId: string) => Promise<string | undefined>,
     private definitions?: Pick<AssistantDefinitions, 'get' | 'list'>,
     readonly panelTimers?: Pick<PanelTimers, 'list' | 'control'>,
+    private waitForCompletion?: (id: string, signal: AbortSignal) => Promise<void>,
   ) {}
 
   private async session(userId?: string) {
@@ -125,7 +126,31 @@ export class VoiceBridge {
     };
   }
 
-  async result(id: string, userId?: string) {
+  async result(id: string, userId?: string, waitMs = 0, signal?: AbortSignal) {
+    const job = await this.authorizedResult(id, userId);
+    if (!job || !waitMs || !this.waitForCompletion || !this.pending(job.status)) return job;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), waitMs);
+    const waitSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+    try {
+      const completed = this.waitForCompletion(id, waitSignal);
+      // Subscribe before checking again so a completion between the reads cannot be missed.
+      const current = await this.authorizedResult(id, userId);
+      if (!current || !this.pending(current.status)) return current;
+      await completed;
+      if (signal?.aborted) return undefined;
+      return this.authorizedResult(id, userId);
+    } finally {
+      clearTimeout(timeout);
+      controller.abort();
+    }
+  }
+
+  private pending(status: string) {
+    return status === 'pending' || status === 'running';
+  }
+
+  private async authorizedResult(id: string, userId?: string) {
     const session = await this.session(userId);
     if (!session || (userId === undefined && !this.satellite)) return undefined;
     const job = await this.store.job(id);

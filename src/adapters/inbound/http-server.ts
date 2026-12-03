@@ -329,7 +329,16 @@ export function createHttpServer(
         }
         if (req.method === 'GET' && path.startsWith('/v1/voice/turns/')) {
           const id = z.uuid().parse(path.slice('/v1/voice/turns/'.length));
-          const userId = new URL(req.url || '/', 'http://localhost').searchParams.get('ha_user_id');
+          const query = new URL(req.url || '/', 'http://localhost').searchParams;
+          const userId = query.get('ha_user_id');
+          const waitMs = z.coerce
+            .number()
+            .int()
+            .min(0)
+            .max(10_000)
+            .parse(query.get('wait_ms') ?? 0);
+          const controller = new AbortController();
+          res.once('close', () => controller.abort());
           const job = await voice.result(
             id,
             userId === null
@@ -338,12 +347,16 @@ export function createHttpServer(
                   .string()
                   .regex(/^[a-f0-9]{32}$/)
                   .parse(userId),
+            waitMs,
+            controller.signal,
           );
+          if (controller.signal.aborted) return;
           return job
             ? send(200, {
                 id: job.id,
                 status: job.status,
                 output: job.output,
+                ...(waitMs ? { long_poll: true } : {}),
                 continue_conversation: expectsReply(job.status, job.output),
               })
             : send(404, { error: 'Voice turn not found' });

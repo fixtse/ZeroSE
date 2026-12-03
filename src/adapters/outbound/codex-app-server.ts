@@ -404,7 +404,12 @@ export class Codex {
           { type: 'text', text: prompt },
           ...images.map((path) => ({ type: 'localImage', path })),
         ],
-        effort: context.aiEffort || this.config.codex.effort,
+        effort:
+          context.source === 'home_assistant_voice' &&
+          context.userQuestion &&
+          this.config.codex.voiceEffort !== 'inherit'
+            ? this.config.codex.voiceEffort || 'low'
+            : context.aiEffort || this.config.codex.effort,
         ...(schema ? { outputSchema: schema } : {}),
       });
       active.turnId = response.turn?.id;

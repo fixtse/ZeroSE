@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { membershipEvent } from '../domain/access.js';
 import type { Config } from '../domain/config.js';
 import type { GeneratedImage, Job, ToolContext } from '../domain/models.js';
@@ -7,8 +8,14 @@ import type { JobHandlers, JobResult } from './use-cases/contracts.js';
 /** Executes durable jobs. Domain work lives in the injected use cases. */
 export class Assistant {
   private active = new Map<string, Promise<void>>();
+  private memory?: Promise<void>;
+  private completed = new EventEmitter().setMaxListeners(0);
+  private wakeRequested = false;
   private controllers = new Set<AbortController>();
   private timer?: NodeJS.Timeout;
+  private claimRetry?: NodeJS.Timeout;
+  private unsubscribe?: () => void;
+  private started = false;
   private pumping?: Promise<void>;
   private stopping = false;
   constructor(
@@ -22,33 +29,75 @@ export class Assistant {
     private voiceRepliesEnabled: (job: Job) => Promise<boolean> = async () => true,
   ) {}
   start() {
-    const pump = () => {
-      if (this.stopping || this.pumping) return;
-      this.pumping = this.pump()
-        .catch(() => {
-          console.error(JSON.stringify({ event: 'job_claim_failed' }));
-        })
-        .finally(() => {
-          this.pumping = undefined;
-        });
-    };
-    this.timer = setInterval(pump, 250);
-    pump();
+    if (this.started) return;
+    this.started = true;
+    if (this.store.subscribeEnqueue)
+      this.unsubscribe = this.store.subscribeEnqueue(() => this.wake());
+    else this.timer = setInterval(() => this.wake(), 250);
+    this.wake();
+  }
+  wake() {
+    if (this.stopping || !this.started) return;
+    if (this.pumping) {
+      this.wakeRequested = true;
+      return;
+    }
+    this.pumping = this.pump()
+      .catch(() => {
+        console.error(JSON.stringify({ event: 'job_claim_failed' }));
+        if (!this.stopping && !this.claimRetry) {
+          this.claimRetry = setTimeout(() => {
+            this.claimRetry = undefined;
+            this.wake();
+          }, 1000);
+        }
+      })
+      .finally(() => {
+        this.pumping = undefined;
+        if (this.wakeRequested) {
+          this.wakeRequested = false;
+          this.wake();
+        }
+      });
+  }
+  waitForCompletion(id: string, signal: AbortSignal) {
+    return new Promise<void>((resolve) => {
+      if (signal.aborted) return resolve();
+      const finish = () => {
+        this.completed.off(id, finish);
+        signal.removeEventListener('abort', finish);
+        resolve();
+      };
+      this.completed.once(id, finish);
+      signal.addEventListener('abort', finish, { once: true });
+    });
+  }
+  private run(job: Job) {
+    return this.execute(job).catch(() => {
+      console.error(JSON.stringify({ event: 'job_state_failed', job: job.id }));
+    });
   }
   private async pump() {
     while (!this.stopping && this.active.size < this.config.concurrency) {
-      const job = await this.store.claim([...this.active.keys()]);
+      const job = await this.store.claim([...this.active.keys()], 'interactive');
       if (!job) break;
-      const work = this.execute(job)
-        .catch(() => {
-          console.error(JSON.stringify({ event: 'job_state_failed', job: job.id }));
-        })
-        .finally(() => this.active.delete(job.session));
+      const work = this.run(job).finally(() => {
+        this.active.delete(job.session);
+        this.wake();
+      });
       this.active.set(job.session, work);
     }
+    if (this.stopping || this.memory) return;
+    const job = await this.store.claim([...this.active.keys()], 'memory');
+    if (!job) return;
+    this.memory = this.run(job).finally(() => {
+      this.memory = undefined;
+      this.wake();
+    });
   }
   private chat(job: Job): string | undefined {
-    if (job.session.startsWith('home-assistant:')) return undefined;
+    if (job.payload.kind === 'memory_extract' || job.session.startsWith('home-assistant:'))
+      return undefined;
     return (
       job.payload.chatId ||
       (job.payload.kind === 'telegram' ? String(job.payload.message.chat.id) : undefined)
@@ -128,12 +177,15 @@ export class Assistant {
     let typing: NodeJS.Timeout | undefined;
     let telegram: TelegramPort | undefined;
     try {
-      telegram = this.telegramForJob ? await this.telegramForJob(job) : this.telegram;
-      if (await this.canRespond(job)) typing = this.typing(job, context.signal, telegram);
+      if (job.payload.kind !== 'memory_extract') {
+        telegram = this.telegramForJob ? await this.telegramForJob(job) : this.telegram;
+        if (await this.canRespond(job)) typing = this.typing(job, context.signal, telegram);
+      }
       const handler = this.handlers[job.payload.kind];
       if (!handler) throw new Error('Unsupported assistant job');
       const result = await handler(job, context);
-      await this.deliver(job, result, context.signal, telegram, context.generatedImages);
+      if (telegram)
+        await this.deliver(job, result, context.signal, telegram, context.generatedImages);
       await this.store.finish(job.id, result.output);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Assistant failed';
@@ -164,14 +216,17 @@ export class Assistant {
       clearTimeout(deadline);
       if (typing) clearInterval(typing);
       this.controllers.delete(controller);
+      this.completed.emit(job.id);
       await this.media.cleanup(job.id).catch(() => {});
     }
   }
   async close() {
     this.stopping = true;
+    this.unsubscribe?.();
     await this.pumping;
     if (this.timer) clearInterval(this.timer);
+    if (this.claimRetry) clearTimeout(this.claimRetry);
     for (const controller of this.controllers) controller.abort();
-    await Promise.allSettled(this.active.values());
+    await Promise.allSettled([...this.active.values(), this.memory]);
   }
 }

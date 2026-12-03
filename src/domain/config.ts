@@ -22,6 +22,7 @@ export interface Config {
     args: string[];
     model: string;
     effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+    voiceEffort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'inherit';
     home: string;
     timeoutMs: number;
   };

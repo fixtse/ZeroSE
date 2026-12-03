@@ -18,6 +18,7 @@ export class PostgresRules implements RuleRepository, LocalDeadlineRepository, R
   constructor(
     private db: Database,
     private now = () => new Date(),
+    private onEnqueue?: () => void,
   ) {}
   async initialize(recoverInterrupted = true) {
     if (recoverInterrupted)
@@ -278,7 +279,7 @@ export class PostgresRules implements RuleRepository, LocalDeadlineRepository, R
       );
   }
   async accept(event: RuleEvent) {
-    return this.db.transaction(async (client) => {
+    const accepted = await this.db.transaction(async (client) => {
       const [row] = await client.select().from(rules).where(eq(rules.id, event.id)).for('update');
       const rule = row ? this.decode(row) : undefined;
       const hourly = event.weather?.forecast_type === 'hourly';
@@ -347,6 +348,8 @@ export class PostgresRules implements RuleRepository, LocalDeadlineRepository, R
         .onConflictDoNothing({ target: jobs.dedupe });
       return true;
     });
+    if (accepted) this.onEnqueue?.();
+    return accepted;
   }
   async weatherEvidence(
     id: string,

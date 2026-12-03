@@ -8,7 +8,7 @@ from homeassistant.components.homeassistant.const import DATA_EXPOSED_ENTITIES
 from homeassistant.components.homeassistant.exposed_entities import async_set_assistant_option
 from homeassistant.core import SupportsResponse
 from homeassistant.helpers.service import async_set_service_schema
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import area_registry as ar, entity_registry as er
 
 
 async def verify_notification_destinations(hass, device, room, user):
@@ -163,6 +163,23 @@ async def verify_exposure(hass):
         items = await command(exposure._entities, search="zero_", offset=0, limit=1)
         assert items["total"] == 2 and items["next_offset"] == 1, items
         assert items["items"][0]["entity_id"] == "light.zero_exposed", items
+        area = ar.async_get(hass).async_create("Filter room")
+        registry = er.async_get(hass)
+        lamp = registry.async_get_or_create("light", "assistant_zero", "filter", suggested_object_id="zero_filter")
+        registry.async_update_entity(lamp.entity_id, area_id=area.id)
+        hass.states.async_set(lamp.entity_id, "on")
+        hass.states.async_set("light.zero_hidden", "on")
+        expose(lamp.entity_id, True)
+        filtered = await command(exposure._entities, search="zero_", domain="light",
+                                 state="on", area="FILTER ROOM", offset=0, limit=1)
+        assert filtered == {"items": [{"entity_id": lamp.entity_id, "name": hass.states.get(lamp.entity_id).name,
+                                       "state": "on", "area": "Filter room"}], "total": 1, "next_offset": None}, filtered
+        filtered = await command(exposure._entities, search="zero_", domain="light",
+                                 state="on", offset=0, limit=10)
+        assert [item["entity_id"] for item in filtered["items"]] == [lamp.entity_id], filtered
+        hass.states.async_remove(lamp.entity_id)
+        registry.async_remove(lamp.entity_id)
+        ar.async_get(hass).async_delete(area.id)
         state = await command(exposure._entity, entity_id="light.zero_exposed")
         assert state["state"] == "off", state
         assert await command(exposure._entity, entity_id="light.zero_hidden") is None and errors

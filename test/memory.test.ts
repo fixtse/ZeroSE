@@ -181,7 +181,7 @@ test('automatic extraction queues only completed conversations and excludes disa
     await make().execute(job('first', 'User question'), context());
     const queued = await f.store.claim([]);
     assert.equal(queued?.payload.kind, 'memory_extract');
-    assert.equal(queued?.session, 'one');
+    assert.equal(queued?.session, 'system:memory-extract:one');
     assert.equal(queued?.payload.turn.source, 'first');
     assert.deepEqual(
       queued?.payload.turn.messages.map((m: any) => [m.role, m.content]),

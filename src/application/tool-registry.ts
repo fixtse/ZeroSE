@@ -9,12 +9,16 @@ export interface Tool {
   schema: z.ZodType;
   invoke: (args: any, ctx: ToolContext) => Promise<unknown>;
 }
+const toInputSchema = (schema: z.ZodType) => z.toJSONSchema(schema);
+
 export class Tools {
+  private static schemas = new WeakMap<z.ZodType, ReturnType<typeof toInputSchema>>();
   private tools = new Map<string, Tool>();
   constructor(
     private store: AuditPort,
     private authorize?: (name: string, context: ToolContext) => Promise<boolean>,
     private permitted?: (name: string) => boolean,
+    private visible?: (name: string) => boolean,
   ) {}
   add(name: string, description: string, schema: z.ZodType, invoke: Tool['invoke']) {
     if (this.permitted && !this.permitted(name)) return;
@@ -22,11 +26,16 @@ export class Tools {
     this.tools.set(name, { name, description, schema, invoke });
   }
   definitions() {
-    return [...this.tools.values()].map((t) => ({
-      name: t.name,
-      description: t.description,
-      inputSchema: z.toJSONSchema(t.schema),
-    }));
+    return [...this.tools.values()]
+      .filter((tool) => !this.visible || this.visible(tool.name))
+      .map((tool) => {
+        let inputSchema = Tools.schemas.get(tool.schema);
+        if (!inputSchema) {
+          inputSchema = toInputSchema(tool.schema);
+          Tools.schemas.set(tool.schema, inputSchema);
+        }
+        return { name: tool.name, description: tool.description, inputSchema };
+      });
   }
   async call(name: string, args: unknown, context: ToolContext) {
     if (this.authorize && !(await this.authorize(name, context)))

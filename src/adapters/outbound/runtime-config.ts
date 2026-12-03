@@ -23,6 +23,11 @@ export async function loadRuntimeConfig() {
       ...services,
       codex: {
         ...services.codex,
+        voiceEffort: ServiceConfigSchema.shape.codex
+          .unwrap()
+          .shape.voiceEffort.parse(
+            process.env.ASSISTANT_CODEX_VOICE_EFFORT || services.codex.voiceEffort,
+          ),
         home: resolve(process.env.ASSISTANT_CODEX_HOME || services.codex.home),
       },
       places: {

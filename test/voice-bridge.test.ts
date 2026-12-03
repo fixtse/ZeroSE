@@ -190,8 +190,18 @@ test('voice bridge scopes credentials, owner session and jobs; duplicate request
   let enabled = true,
     calls = 0,
     deliveries = 0;
-  const voice = new VoiceBridge(f.store, satellite, async () =>
-    enabled ? 'telegram:owner' : undefined,
+  let waiting = false;
+  const voice = new VoiceBridge(
+    f.store,
+    satellite,
+    async () => (enabled ? 'telegram:owner' : undefined),
+    undefined,
+    undefined,
+    undefined,
+    (id, signal) => {
+      waiting = true;
+      return worker.waitForCompletion(id, signal);
+    },
   );
   const server = createHttpServer(
     f.config,
@@ -258,11 +268,11 @@ test('voice bridge scopes credentials, owner session and jobs; duplicate request
     });
     assert.equal((await fetch(base + '/v1/voice/turns/' + telegram.id, { headers })).status, 404);
     assert.equal((await fetch(base + '/v1/jobs/' + first.jobId, { headers })).status, 401);
+    const pending = fetch(base + '/v1/voice/turns/' + first.jobId + '?wait_ms=10000', { headers });
+    await until(async () => waiting);
     worker.start();
-    await until(async () => (await f.store.job(first.jobId))?.status === 'done');
-    const result = (await (
-      await fetch(base + '/v1/voice/turns/' + first.jobId, { headers })
-    ).json()) as any;
+    const result = (await (await pending).json()) as any;
+    assert.equal(result.long_poll, true);
     assert.equal(result.output, 'Spoken reply');
     assert.equal(result.continue_conversation, false);
     assert.equal(((await (await submit()).json()) as any).jobId, first.jobId);
@@ -274,6 +284,35 @@ test('voice bridge scopes credentials, owner session and jobs; duplicate request
   } finally {
     await worker.close();
     await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
+    await f.close();
+  }
+});
+
+test('long polling observes completion during subscription and rechecks access', async () => {
+  const f = await fixture();
+  let enabled = true;
+  let revoke = false;
+  const bridge = new VoiceBridge(
+    f.store,
+    'satellite',
+    async () => (enabled ? 'one' : undefined),
+    undefined,
+    undefined,
+    undefined,
+    async (id) => {
+      if (revoke) enabled = false;
+      await f.store.finish(id, 'reply');
+    },
+  );
+  const submit = () =>
+    bridge.submit({ request_id: randomUUID(), satellite_id: 'satellite', text: 'Hi' });
+  try {
+    const first = (await submit())!;
+    assert.equal((await bridge.result(first.id, undefined, 1000))?.output, 'reply');
+    const second = (await submit())!;
+    revoke = true;
+    assert.equal(await bridge.result(second.id, undefined, 1000), undefined);
+  } finally {
     await f.close();
   }
 });
