@@ -1,5 +1,5 @@
 name: ZeroSE
-version: '1.3.0'
+version: '1.4.0'
 slug: zero_assistant
 description: Zero with Home Assistant administrator access through Ingress
 url: https://github.com/fixtse/ZeroSE
