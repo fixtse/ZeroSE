@@ -103,6 +103,12 @@ export function membershipEvent(message: any): boolean {
     )
   );
 }
+export const telegramTranscriptionCommand = 'transcribir';
+
+export function requestsTelegramTranscription(message: { text?: unknown; caption?: unknown }) {
+  const text = message.text || message.caption;
+  return typeof text === 'string' && /^\/transcribir(?:@[a-z\d_]+)?$/i.test(text.trim());
+}
 /** Only entities on the incoming message count, never quoted or replied-to text. */
 export function telegramMentions(message: any): string[] {
   const mentions: string[] = [];

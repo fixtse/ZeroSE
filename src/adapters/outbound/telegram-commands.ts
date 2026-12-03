@@ -1,5 +1,9 @@
 import type { ChatCommandsControl } from '../../application/access.js';
-import type { AccessProfile, BotId } from '../../domain/access.js';
+import {
+  telegramTranscriptionCommand,
+  type AccessProfile,
+  type BotId,
+} from '../../domain/access.js';
 
 interface TelegramApi {
   call(method: string, body: unknown, signal?: AbortSignal): Promise<any>;
@@ -18,6 +22,14 @@ export class TelegramCommands implements ChatCommandsControl {
     const commands = profile.enabled
       ? [
           { command: 'nuevo', description: 'Iniciar una conversación nueva sin borrar recuerdos' },
+          ...(profile.capabilities.includes('transcription')
+            ? [
+                {
+                  command: telegramTranscriptionCommand,
+                  description: 'Transcribir un audio a texto',
+                },
+              ]
+            : []),
           ...(profile.alternateModels?.length
             ? [{ command: 'model', description: 'Elegir el modelo de este perfil' }]
             : []),

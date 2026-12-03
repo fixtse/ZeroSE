@@ -46,6 +46,7 @@ test('Telegram commands are scoped to each bot and chat, filtered by permissions
               command: 'nuevo',
               description: 'Iniciar una conversación nueva sin borrar recuerdos',
             },
+            { command: 'transcribir', description: 'Transcribir un audio a texto' },
           ],
         },
       });

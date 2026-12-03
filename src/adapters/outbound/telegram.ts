@@ -1,3 +1,4 @@
+import { requestsTelegramTranscription } from '../../domain/access.js';
 import type { GeneratedImage } from '../../domain/models.js';
 import { Config } from '../../domain/config.js';
 import { Media } from './media.js';
@@ -180,8 +181,25 @@ export class Telegram {
       };
     }
     const reply = message.reply_to_message || message.external_reply;
-    const repliedMedia = reply && (reply.voice || reply.audio || reply.video_note || reply.video);
-    const source = repliedMedia ? reply : message;
+    const explicitTranscription = requestsTelegramTranscription(message);
+    const transcriptionMedia = (value: any) =>
+      value?.voice ||
+      value?.audio ||
+      value?.video_note ||
+      value?.video ||
+      (/^(audio|video)\//.test(value?.document?.mime_type || '') ? value.document : undefined);
+    const repliedMedia = explicitTranscription
+      ? transcriptionMedia(reply)
+      : reply && (reply.voice || reply.audio || reply.video_note || reply.video);
+    const attachedMedia = explicitTranscription ? transcriptionMedia(message) : undefined;
+    if (explicitTranscription && !attachedMedia && !repliedMedia)
+      return {
+        text: '',
+        images: [],
+        transcriptionOnly: true,
+        serviceReply: 'Responde a un audio con /transcribir o adjunta el audio con ese comando.',
+      };
+    const source = repliedMedia && !attachedMedia ? reply : message;
     const media =
       source.voice ||
       source.audio ||
@@ -224,7 +242,10 @@ export class Telegram {
       source.forward_sender_name
     );
     const transcriptionOnly =
-      !!repliedMedia || mime.startsWith('video/') || (forwarded && mime.startsWith('audio/'));
+      explicitTranscription ||
+      !!repliedMedia ||
+      mime.startsWith('video/') ||
+      (forwarded && mime.startsWith('audio/'));
     let result: { text: string; images: string[] };
     try {
       result = await this.media.extract(

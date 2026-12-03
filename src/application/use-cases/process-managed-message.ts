@@ -2,6 +2,7 @@ import { replyText } from '../../domain/language.js';
 import type { Config } from '../../domain/config.js';
 import {
   membershipEvent,
+  requestsTelegramTranscription,
   sessionAddress,
   type AccessProfile,
   type BotId,
@@ -64,6 +65,15 @@ ${request}`,
     context.memoryMode = scope.profile?.memoryMode || scope.config.memory.mode || 'advanced';
     if (job.payload.kind === 'telegram' && !context.capabilities?.includes('transcription')) {
       const message = job.payload.message;
+      if (requestsTelegramTranscription(message))
+        return {
+          output: replyText(
+            scope.config.replyLanguage,
+            'La transcripción no está habilitada para este chat.',
+            'Transcription is not enabled for this chat.',
+          ),
+          voice: false,
+        };
       if (!message.text && !message.caption && job.payload.ambient === true)
         return { output: '', deliver: false, voice: false };
       if (!message.text && !message.caption)

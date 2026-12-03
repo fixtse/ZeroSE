@@ -9,12 +9,7 @@ import { ConfigSchema } from '../src/adapters/outbound/config-schema.js';
 import { Media } from '../src/adapters/outbound/media.js';
 import { Telegram } from '../src/adapters/outbound/telegram.js';
 import { ProcessMessage } from '../src/application/use-cases/process-message.js';
-import type {
-  AgentPort,
-  ConversationStore,
-  GooglePort,
-  TelegramPort,
-} from '../src/application/ports.js';
+import type { AgentPort, ConversationStore, GooglePort } from '../src/application/ports.js';
 
 test('Telegram returns transcripts for videos and forwarded audio while direct audio remains a request', async () => {
   const config = ConfigSchema.parse({ telegram: { token: 'test-only' } });
@@ -47,6 +42,20 @@ test('Telegram returns transcripts for videos and forwarded audio while direct a
     { message: { video_note: file }, only: true, mime: 'video/mp4' },
     { message: { voice: file }, only: false, mime: 'audio/ogg' },
     { message: { audio: file }, only: false, mime: 'audio/mpeg' },
+    { message: { audio: file, caption: '/transcribir' }, only: true, mime: 'audio/mpeg' },
+    {
+      message: {
+        text: '/transcribir@zero_bot',
+        reply_to_message: { document: { ...file, mime_type: 'audio/flac' } },
+      },
+      only: true,
+      mime: 'audio/flac',
+    },
+    {
+      message: { voice: file, caption: '/transcribir', reply_to_message: { video: file } },
+      only: true,
+      mime: 'audio/ogg',
+    },
     {
       message: { voice: file, forward_origin: { type: 'hidden_user' } },
       only: true,
@@ -69,7 +78,7 @@ test('Telegram returns transcripts for videos and forwarded audio while direct a
   ];
   for (const { message, only, mime } of cases) {
     const result = await telegram.input(
-      { ...message, caption: 'Caption is not spoken audio' },
+      { caption: 'Caption is not spoken audio', ...message },
       'media-test',
       new AbortController().signal,
     );
@@ -81,6 +90,13 @@ test('Telegram returns transcripts for videos and forwarded audio while direct a
     );
     assert.deepEqual(result.images, []);
   }
+  const missing = await telegram.input(
+    { text: '/transcribir', reply_to_message: { photo: [{ file_id: 'must-not-download' }] } },
+    'media-test',
+    AbortSignal.timeout(1000),
+  );
+  assert.equal(missing.transcriptionOnly, true);
+  assert.match(missing.serviceReply!, /Responde a un audio/);
 });
 
 test('video uses the configured extraction service before STT and direct audio bypasses extraction', async () => {
@@ -175,20 +191,25 @@ test('transcription replies bypass commands, the agent, conversation storage and
       },
     });
   }
+  const config = ConfigSchema.parse({ telegram: { token: 'test-only' } });
   for (const text of ['Exact transcript', '/clean', '/nuevo']) {
-    const telegram: TelegramPort = {
-      async input() {
-        return { text, images: [], transcriptionOnly: true };
-      },
-      async send() {},
-      async sendImage() {},
-      async sendVoice() {
-        throw new Error('Must not synthesize a transcription');
-      },
-      async typing() {},
-    };
+    class TranscriptMedia extends Media {
+      async download() {
+        return Buffer.from('audio');
+      }
+      async extract() {
+        return { text, images: [] };
+      }
+    }
+    class TranscriptTelegram extends Telegram {
+      async call(method: string) {
+        assert.equal(method, 'getFile');
+        return { file_path: 'audio.ogg' };
+      }
+    }
+    const telegram = new TranscriptTelegram(config, new TranscriptMedia(config));
     const process = new ProcessMessage(
-      ConfigSchema.parse({}),
+      config,
       unused<ConversationStore>(),
       unused<AgentPort>(),
       unused<GooglePort>(),
@@ -201,7 +222,10 @@ test('transcription replies bypass commands, the agent, conversation storage and
           id: 'media',
           session: 'test',
           status: 'running',
-          payload: { kind: 'telegram', message: {} },
+          payload: {
+            kind: 'telegram',
+            message: { voice: { file_id: 'audio' }, caption: '/transcribir' },
+          },
         },
         { session: 'test', jobId: 'media', signal: new AbortController().signal },
       ),
